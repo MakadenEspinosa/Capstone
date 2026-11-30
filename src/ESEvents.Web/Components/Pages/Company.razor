@@ -47,45 +47,96 @@ else if (companies.Count > 1)
 }
 else
 {
-    <MudPaper Class="page-panel" Elevation="1">
-        <MudText Typo="Typo.h6">@companies[0].Name</MudText>
-        <MudText>Members: @companies[0].MemberCount</MudText>
-        <MudText>Role: @companies[0].CurrentUserRole</MudText>
+    <div class="company-workspace">
+        <MudPaper Class="page-panel company-panel" Elevation="1">
+            <section aria-labelledby="company-overview-heading">
+                <div class="company-overview">
+                    <div class="panel-icon"><MudIcon Icon="@Icons.Material.Outlined.Business" /></div>
+                    <div>
+                        <div class="page-eyebrow">YOUR COMPANY</div>
+                        <h2 id="company-overview-heading" class="company-name">@companies[0].Name</h2>
+                    </div>
+                </div>
+                <dl class="company-summary">
+                    <div><dt>Members</dt><dd>@companies[0].MemberCount</dd></div>
+                    <div><dt>Your role</dt><dd>@companies[0].CurrentUserRole</dd></div>
+                </dl>
+            </section>
+        </MudPaper>
+
         @if (isManager)
         {
-            <MudTextField T="string" Label="Exact email of unassigned user" @bind-Value="email" InputType="InputType.Email" Class="field-gap" />
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddMemberAsync" Disabled="@busy">Add member</MudButton>
-            <MudText Class="field-gap">Generating a code replaces the previous code. Copy it now; it cannot be displayed again. Anyone with an administrator code can become an administrator.</MudText>
-            <MudButton Variant="Variant.Outlined" OnClick="() => RotateAsync(false)" Disabled="@busy">Generate member code</MudButton>
-            @if (isOwner)
-            {
-                <MudButton Variant="Variant.Outlined" OnClick="() => RotateAsync(true)" Disabled="@busy">Generate administrator code</MudButton>
-            }
-            @if (!string.IsNullOrEmpty(generatedCode))
-            {
-                <MudText Class="field-gap">New @generatedCodeKind code: @generatedCode</MudText>
-            }
-            @foreach (var member in members)
-            {
-                <MudText Class="field-gap">@member.FirstName @member.LastName — @member.Role</MudText>
-                @if (isOwner && member.UserId != userId)
-                {
-                    <MudButton Variant="Variant.Text" Disabled="@busy" OnClick="() => ChangeRoleAsync(member)">
-                        @(member.Role == "Administrator" ? "Make member" : "Make administrator")
-                    </MudButton>
-                    @if (member.Role == "Administrator")
-                    {
-                        <MudButton Variant="Variant.Text" Disabled="@busy" OnClick="() => TransferAsync(member.UserId)">Transfer ownership</MudButton>
-                    }
-                }
-                @if (CanRemove(member))
-                {
-                    <MudButton Variant="Variant.Text" Color="Color.Error" Disabled="@busy"
-                               OnClick="() => PrepareRemovalAsync(member)">Remove member</MudButton>
-                }
-            }
+            <div class="company-management-grid">
+                <MudPaper Class="page-panel company-panel" Elevation="1">
+                    <section aria-labelledby="add-member-heading">
+                        <h2 id="add-member-heading" class="company-section-title">Add a member</h2>
+                        <MudText Typo="Typo.body2" Class="page-description">Add an unassigned user directly using their exact email address.</MudText>
+                        <MudTextField T="string" Label="Exact email of unassigned user" @bind-Value="email" InputType="InputType.Email" Class="field-gap" />
+                        <div class="company-actions">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddMemberAsync" Disabled="@busy">Add member</MudButton>
+                        </div>
+                    </section>
+                </MudPaper>
+
+                <MudPaper Class="page-panel company-panel" Elevation="1">
+                    <section aria-labelledby="join-codes-heading">
+                        <h2 id="join-codes-heading" class="company-section-title">Company join codes</h2>
+                        <MudText Typo="Typo.body2" Class="page-description">Share a code directly with someone joining your company.</MudText>
+                        <MudText Typo="Typo.body2" Class="company-code-note">Generating a code replaces the previous code. Copy it now; it cannot be displayed again. Anyone with an administrator code can become an administrator.</MudText>
+                        <div class="company-actions">
+                            <MudButton Variant="Variant.Outlined" OnClick="() => RotateAsync(false)" Disabled="@busy">Generate member code</MudButton>
+                            @if (isOwner)
+                            {
+                                <MudButton Variant="Variant.Outlined" OnClick="() => RotateAsync(true)" Disabled="@busy">Generate administrator code</MudButton>
+                            }
+                        </div>
+                        @if (!string.IsNullOrEmpty(generatedCode))
+                        {
+                            <div class="company-generated-code" role="status">
+                                <span>New @generatedCodeKind code</span>
+                                <strong>@generatedCode</strong>
+                            </div>
+                        }
+                    </section>
+                </MudPaper>
+            </div>
+
+            <MudPaper Class="page-panel company-panel" Elevation="1">
+                <section aria-labelledby="company-members-heading">
+                    <h2 id="company-members-heading" class="company-section-title">Company members</h2>
+                    <MudText Typo="Typo.body2" Class="page-description">View members and manage their access.</MudText>
+                    <div class="company-member-list">
+                        @foreach (var member in members)
+                        {
+                            <div class="company-member-row" @key="member.UserId">
+                                <div class="company-member-details">
+                                    <span class="company-member-name">@member.FirstName @member.LastName</span>
+                                    <span class="company-member-role">@member.Role</span>
+                                </div>
+                                <div class="company-member-actions">
+                                    @if (isOwner && member.UserId != userId)
+                                    {
+                                        <MudButton Variant="Variant.Text" Disabled="@busy" OnClick="() => ChangeRoleAsync(member)">
+                                            @(member.Role == "Administrator" ? "Make member" : "Make administrator")
+                                        </MudButton>
+                                        @if (member.Role == "Administrator")
+                                        {
+                                            <MudButton Variant="Variant.Text" Disabled="@busy" OnClick="() => TransferAsync(member.UserId)">Transfer ownership</MudButton>
+                                        }
+                                    }
+                                    @if (CanRemove(member))
+                                    {
+                                        <MudButton Variant="Variant.Text" Color="Color.Error" Disabled="@busy"
+                                                   OnClick="() => PrepareRemovalAsync(member)">Remove member</MudButton>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </section>
+            </MudPaper>
         }
-    </MudPaper>
+    </div>
 
     @if (memberToRemove is not null)
     {

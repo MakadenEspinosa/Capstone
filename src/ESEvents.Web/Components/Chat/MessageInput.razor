@@ -14,20 +14,24 @@
             <!-- Message Input -->
             <MudTextField @ref="messageInput"
                          @bind-Value="messageContent"
-                         Placeholder="Type a message..."
+                         Placeholder="Type a message... (Shift+Enter for a new line)"
+                         aria-label="Message"
                          Variant="Variant.Outlined"
                          Size="Size.Small"
                          FullWidth="true"
+                         Sizing="InputSizing.Auto"
                          MaxLines="4"
                          Immediate="true"
                          Counter="5000"
                          MaxLength="5000"
                          OnKeyDown="HandleKeyDown"
                          Disabled="IsLoading"
-                         Class="flex-grow-1" />
+                         Class="flex-grow-1 chat-message-field" />
 
             <!-- Send Button -->
             <MudButton OnClick="SendMessageAsync"
+                       Class="chat-send-button"
+                       aria-label="Send message"
                        Disabled="IsLoading || string.IsNullOrWhiteSpace(messageContent)"
                        Variant="Variant.Filled"
                        Color="Color.Primary">
@@ -79,14 +83,16 @@
     private MudForm form;
     private MudTextField<string> messageInput;
     private string messageContent = "";
+    private bool isSending;
     private bool isTypingIndicatorShown = false;
     private CancellationTokenSource? typingReset;
 
     private async Task SendMessageAsync()
     {
-        if (string.IsNullOrWhiteSpace(messageContent))
+        if (isSending || IsLoading || string.IsNullOrWhiteSpace(messageContent))
             return;
 
+        isSending = true;
         try
         {
             var message = messageContent.Trim();
@@ -105,16 +111,14 @@
         {
             Console.Error.WriteLine($"Error sending message: {ex.Message}");
         }
+        finally
+        {
+            isSending = false;
+        }
     }
 
     private async Task HandleKeyDown(KeyboardEventArgs e)
     {
-        if ((e.CtrlKey || e.MetaKey) && e.Key == "Enter")
-        {
-            await SendMessageAsync();
-            return;
-        }
-
         if (!string.IsNullOrEmpty(messageContent))
         {
             if (!isTypingIndicatorShown)
