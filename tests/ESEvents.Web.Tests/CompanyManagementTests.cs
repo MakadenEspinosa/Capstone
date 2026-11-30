@@ -1,6 +1,11 @@
 using ESEvents.Application.Companies;
 using ESEvents.Domain.Companies;
 using ESEvents.Domain.Common;
+using ESEvents.Application.Abstractions;
+using ESEvents.Application.Departments;
+using ESEvents.Application.Events;
+using ESEvents.Application.Notifications;
+using ESEvents.Domain.Events;
 using Moq;
 using Xunit;
 
@@ -131,8 +136,84 @@ public sealed class CompanyManagementTests
         var repository = new Mock<ICompanyRepository>();
         var service = new CompanyService(repository.Object);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            service.RemoveMemberAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()));
+            service.RemoveMemberAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), []));
         repository.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RemoveMember_TransfersSoleOrganizerAndRevokesAccess()
+    {
+        var company = Company.Create("Target");
+        var owner = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        var replacement = Guid.NewGuid();
+        company.AddMember(owner, CompanyRole.Owner);
+        company.AddMember(target);
+        company.AddMember(replacement);
+        var item = Event.Create("Planning", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1),
+            false, target, companyId: company.Id);
+        item.AddParticipant(replacement);
+        var companies = new Mock<ICompanyRepository>();
+        var events = new Mock<IEventRepository>();
+        var departments = new Mock<IDepartmentRepository>();
+        var outbox = new Mock<IOutboxRepository>();
+        var uow = new Mock<IUnitOfWork>();
+        var revoker = new Mock<ICompanyAccessRevoker>();
+        companies.Setup(r => r.IsMemberAsync(company.Id, owner, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        companies.Setup(r => r.GetByIdAsync(company.Id, It.IsAny<CancellationToken>())).ReturnsAsync(company);
+        companies.Setup(r => r.GetRoleAsync(company.Id, owner, It.IsAny<CancellationToken>())).ReturnsAsync(CompanyRole.Owner);
+        companies.Setup(r => r.GetRoleAsync(company.Id, target, It.IsAny<CancellationToken>())).ReturnsAsync(CompanyRole.Member);
+        companies.Setup(r => r.GetActiveMembersAsync(company.Id, target, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CompanyMemberDto(replacement, "Replace", "Me")]);
+        events.Setup(r => r.GetForCompanyAndParticipantAsync(company.Id, target, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([item]);
+        departments.Setup(r => r.GetForUserAsync(target, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        uow.Setup(r => r.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns<Func<CancellationToken, Task>, CancellationToken>(async (action, ct) => await action(ct));
+        var service = new CompanyService(companies.Object, events.Object, departments.Object,
+            outbox.Object, uow.Object, revoker.Object);
+
+        await service.RemoveMemberAsync(company.Id, target, owner, [new EventOrganizerReplacement(item.Id, replacement)]);
+
+        Assert.DoesNotContain(company.Members, member => member.UserId == target);
+        Assert.DoesNotContain(item.Participants, participant => participant.UserId == target);
+        Assert.Equal(EventRole.Organizer, item.Participants.Single(p => p.UserId == replacement).Role);
+        outbox.Verify(r => r.CancelPendingForRecipientAsync(company.Id, target, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        revoker.Verify(r => r.RevokeAsync(company.Id, target, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task RemoveMember_RequiresReplacementForSoleOrganizer()
+    {
+        var company = Company.Create("Target");
+        var owner = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        company.AddMember(owner, CompanyRole.Owner);
+        company.AddMember(target);
+        var item = Event.Create("Planning", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1),
+            false, target, companyId: company.Id);
+        var companies = new Mock<ICompanyRepository>();
+        var events = new Mock<IEventRepository>();
+        var uow = new Mock<IUnitOfWork>();
+        companies.Setup(r => r.IsMemberAsync(company.Id, owner, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        companies.Setup(r => r.GetByIdAsync(company.Id, It.IsAny<CancellationToken>())).ReturnsAsync(company);
+        companies.Setup(r => r.GetRoleAsync(company.Id, owner, It.IsAny<CancellationToken>())).ReturnsAsync(CompanyRole.Owner);
+        companies.Setup(r => r.GetRoleAsync(company.Id, target, It.IsAny<CancellationToken>())).ReturnsAsync(CompanyRole.Member);
+        events.Setup(r => r.GetForCompanyAndParticipantAsync(company.Id, target, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([item]);
+        companies.Setup(r => r.GetActiveMembersAsync(company.Id, target, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        uow.Setup(r => r.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns<Func<CancellationToken, Task>, CancellationToken>(async (action, ct) => await action(ct));
+        var service = new CompanyService(companies.Object, events.Object, Mock.Of<IDepartmentRepository>(),
+            Mock.Of<IOutboxRepository>(), uow.Object, Mock.Of<ICompanyAccessRevoker>());
+
+        await Assert.ThrowsAsync<DomainConflictException>(() =>
+            service.RemoveMemberAsync(company.Id, target, owner, []));
+
+        Assert.Contains(company.Members, member => member.UserId == target);
+        Assert.Contains(item.Participants, participant => participant.UserId == target);
     }
 
     [Fact]

@@ -25,9 +25,12 @@ public sealed class ChatService(
         return new CreateConversationResponse(dto, existing is null);
     }
 
-    public Task<IReadOnlyList<CompanyMemberDto>> GetCompanyMembersAsync(
-        Guid companyId, Guid userId, CancellationToken cancellationToken = default) =>
-        companies.GetMembersAsync(companyId, userId, cancellationToken);
+    public async Task<IReadOnlyList<CompanyMemberDto>> GetCompanyMembersAsync(
+        Guid companyId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        await EnsureMemberAsync(companyId, userId, cancellationToken);
+        return await companies.GetMembersAsync(companyId, userId, cancellationToken);
+    }
 
     public async Task<ChatMessageDto> SendMessageAsync(
         Guid companyId,
@@ -174,7 +177,9 @@ public sealed class ChatService(
 
     private async Task EnsureMemberAsync(Guid companyId, Guid userId, CancellationToken ct)
     {
-        if (!await companies.IsMemberAsync(companyId, userId, ct))
+        var companyIds = await companies.GetCompanyIdsForUserAsync(userId, ct);
+        if (companyIds.Count != 1 || companyIds[0] != companyId ||
+            !await companies.IsMemberAsync(companyId, userId, ct))
             throw new UnauthorizedAccessException("Chat is limited to active members of the same company.");
     }
 

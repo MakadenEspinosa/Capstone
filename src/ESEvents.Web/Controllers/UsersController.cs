@@ -12,9 +12,11 @@ namespace ESEvents.Web.Controllers;
 public sealed class UsersController(IUserService users) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Policy = "Administrator")]
-    public async Task<ActionResult<IReadOnlyList<UserDto>>> GetAll(CancellationToken ct) =>
-        Ok(await users.GetAllAsync(ct));
+    public async Task<ActionResult<IReadOnlyList<UserDto>>> GetAll(CancellationToken ct)
+    {
+        if (!TryGetUserId(out var requesterId)) return Unauthorized();
+        return Ok(await users.GetForCompanyAsync(requesterId, ct));
+    }
 
     [HttpPost]
     [AllowAnonymous]
@@ -27,28 +29,27 @@ public sealed class UsersController(IUserService users) : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<UserDto>> Get(Guid id, CancellationToken ct)
     {
-        if (!CanManage(id)) return Forbid();
-        var user = await users.GetAsync(id, ct);
+        if (!TryGetUserId(out var requesterId)) return Unauthorized();
+        var user = await users.GetAsync(id, requesterId, ct);
         return user is null ? NotFound() : user;
     }
 
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<UserDto>> Update(Guid id, UpdateUserRequest request, CancellationToken ct)
     {
-        if (!CanManage(id)) return Forbid();
-        var user = await users.UpdateAsync(id, request, ct);
+        if (!TryGetUserId(out var requesterId)) return Unauthorized();
+        var user = await users.UpdateAsync(id, requesterId, request, ct);
         return user is null ? NotFound() : Ok(user);
     }
 
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
-        if (!CanManage(id)) return Forbid();
-        var deleted = await users.DeleteAsync(id, ct);
+        if (!TryGetUserId(out var requesterId)) return Unauthorized();
+        var deleted = await users.DeleteAsync(id, requesterId, ct);
         return deleted ? NoContent() : NotFound();
     }
 
-    private bool CanManage(Guid userId) =>
-        User.HasClaim("system_role", "Administrator") ||
-        User.FindFirstValue(ClaimTypes.NameIdentifier) == userId.ToString();
+    private bool TryGetUserId(out Guid userId) =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
 }

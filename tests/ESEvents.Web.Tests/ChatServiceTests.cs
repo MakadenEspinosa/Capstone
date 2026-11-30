@@ -112,7 +112,15 @@ public sealed class ChatServiceTests
         public Task<CompanyDto?> AddMemberAsync(Guid id, Guid userId, Guid requesterId, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<CompanyDto?> RemoveMemberAsync(Guid id, Guid userId, Guid requesterId, CancellationToken ct = default) =>
+        public Task<CompanyDto?> RemoveMemberAsync(Guid id, Guid userId, Guid requesterId,
+            IReadOnlyList<EventOrganizerReplacement> replacements, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<MemberRemovalRequirement>> GetMemberRemovalRequirementsAsync(
+            Guid id, Guid userId, Guid requesterId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task RecoverLegacyEventAsync(Guid eventId, Guid companyId, Guid requesterId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task RecoverLegacyDepartmentAsync(Guid departmentId, Guid companyId, Guid requesterId, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<Guid>> GetCompanyIdsForUserAsync(Guid userId, CancellationToken ct = default) =>

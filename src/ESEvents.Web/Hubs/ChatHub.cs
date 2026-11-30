@@ -19,24 +19,57 @@ public sealed class ChatHub(
     public static string UserGroup(Guid userId) => $"chat-user:{userId:D}";
     public static string CompanyGroup(Guid companyId) => $"chat-company:{companyId:D}";
 
+    public static IReadOnlyList<string> GetConnections(Guid companyId, Guid userId) =>
+        CompanyConnections.TryGetValue(companyId, out var users) &&
+        users.TryGetValue(userId, out var connections)
+            ? connections.Keys.ToArray()
+            : Array.Empty<string>();
+
+    public static void ForgetConnections(Guid companyId, Guid userId)
+    {
+        if (!CompanyConnections.TryGetValue(companyId, out var users)) return;
+        users.TryRemove(userId, out _);
+        if (users.IsEmpty) CompanyConnections.TryRemove(companyId, out _);
+    }
+
     public override async Task OnConnectedAsync()
     {
         var userId = GetUserId();
-        await Groups.AddToGroupAsync(Context.ConnectionId, UserGroup(userId));
-
         var companyIds = await companies.GetCompanyIdsForUserAsync(userId, Context.ConnectionAborted);
-        Context.Items[CompanyIdsKey] = companyIds;
-        foreach (var companyId in companyIds)
+        var joinedCompanyIds = new List<Guid>();
+        if (companyIds.Count == 1)
         {
-            var users = CompanyConnections.GetOrAdd(
-                companyId, _ => new ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>>());
-            var connections = users.GetOrAdd(userId, _ => new ConcurrentDictionary<string, byte>());
-            var isFirstConnection = connections.IsEmpty;
-            connections.TryAdd(Context.ConnectionId, 0);
-            await Groups.AddToGroupAsync(Context.ConnectionId, CompanyGroup(companyId));
-            if (isFirstConnection)
-                await Clients.Group(CompanyGroup(companyId)).SendAsync("UserOnline", userId, Context.ConnectionAborted);
+            var companyId = companyIds[0];
+            if (await companies.IsMemberAsync(companyId, userId, Context.ConnectionAborted))
+            {
+                var users = CompanyConnections.GetOrAdd(
+                    companyId, _ => new ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>>());
+                var connections = users.GetOrAdd(userId, _ => new ConcurrentDictionary<string, byte>());
+                var isFirstConnection = connections.IsEmpty;
+                connections.TryAdd(Context.ConnectionId, 0);
+                await Groups.AddToGroupAsync(Context.ConnectionId, CompanyGroup(companyId));
+                await Groups.AddToGroupAsync(Context.ConnectionId, UserGroup(userId));
+                if (!await companies.IsMemberAsync(companyId, userId, Context.ConnectionAborted))
+                {
+                    await Groups.RemoveFromGroupAsync(Context.ConnectionId, CompanyGroup(companyId), Context.ConnectionAborted);
+                    await Groups.RemoveFromGroupAsync(Context.ConnectionId, UserGroup(userId), Context.ConnectionAborted);
+                    connections.TryRemove(Context.ConnectionId, out _);
+                    if (connections.IsEmpty) users.TryRemove(userId, out _);
+                    if (users.IsEmpty) CompanyConnections.TryRemove(companyId, out _);
+                }
+                else
+                {
+                    joinedCompanyIds.Add(companyId);
+                    if (isFirstConnection)
+                        await Clients.Group(CompanyGroup(companyId)).SendAsync("UserOnline", userId, Context.ConnectionAborted);
+                }
+            }
         }
+        else
+        {
+            Context.Items[CompanyIdsKey] = Array.Empty<Guid>();
+        }
+        Context.Items[CompanyIdsKey] = joinedCompanyIds;
 
         logger.LogInformation("Chat connection {ConnectionId} opened for user {UserId}", Context.ConnectionId, userId);
         await base.OnConnectedAsync();
@@ -99,8 +132,8 @@ public sealed class ChatHub(
         Guid companyId, Guid recipientId, CancellationToken cancellationToken = default)
     {
         var senderId = GetUserId();
-        if (!await companies.IsMemberAsync(companyId, senderId, cancellationToken) ||
-            !await companies.IsMemberAsync(companyId, recipientId, cancellationToken))
+        if (!await IsOnlyCompanyMemberAsync(companyId, senderId, cancellationToken) ||
+            !await IsOnlyCompanyMemberAsync(companyId, recipientId, cancellationToken))
             throw new HubException("Chat is limited to active members of the same company.");
 
         await Clients.Group(UserGroup(recipientId))
@@ -110,19 +143,21 @@ public sealed class ChatHub(
     public async Task<IReadOnlyList<Guid>> GetOnlineUsersAsync(
         Guid companyId, CancellationToken cancellationToken = default)
     {
-        if (!await companies.IsMemberAsync(companyId, GetUserId(), cancellationToken))
+        if (!await IsOnlyCompanyMemberAsync(companyId, GetUserId(), cancellationToken))
             throw new HubException("You are not a member of this company.");
 
-        return CompanyConnections.TryGetValue(companyId, out var users)
-            ? users.Keys.ToArray()
-            : Array.Empty<Guid>();
+        if (!CompanyConnections.TryGetValue(companyId, out var users))
+            return Array.Empty<Guid>();
+        var members = await companies.GetMembersAsync(companyId, GetUserId(), cancellationToken);
+        var activeIds = members.Select(member => member.UserId).Append(GetUserId()).ToHashSet();
+        return users.Keys.Where(activeIds.Contains).ToArray();
     }
 
     public async Task<bool> IsUserOnlineAsync(
         Guid companyId, Guid userId, CancellationToken cancellationToken = default)
     {
-        if (!await companies.IsMemberAsync(companyId, GetUserId(), cancellationToken) ||
-            !await companies.IsMemberAsync(companyId, userId, cancellationToken))
+        if (!await IsOnlyCompanyMemberAsync(companyId, GetUserId(), cancellationToken) ||
+            !await IsOnlyCompanyMemberAsync(companyId, userId, cancellationToken))
             throw new HubException("You are not authorized to view this user's presence.");
 
         return CompanyConnections.TryGetValue(companyId, out var users) && users.ContainsKey(userId);
@@ -131,7 +166,7 @@ public sealed class ChatHub(
     public async Task<Dictionary<Guid, bool>> GetUsersOnlineStatusAsync(
         Guid companyId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
     {
-        if (!await companies.IsMemberAsync(companyId, GetUserId(), cancellationToken))
+        if (!await IsOnlyCompanyMemberAsync(companyId, GetUserId(), cancellationToken))
             throw new HubException("You are not a member of this company.");
 
         var members = await companies.GetMembersAsync(companyId, GetUserId(), cancellationToken);
@@ -149,4 +184,11 @@ public sealed class ChatHub(
 
     private bool TryGetUserId(out Guid userId) =>
         Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+
+    private async Task<bool> IsOnlyCompanyMemberAsync(Guid companyId, Guid userId, CancellationToken ct)
+    {
+        var companyIds = await companies.GetCompanyIdsForUserAsync(userId, ct);
+        return companyIds.Count == 1 && companyIds[0] == companyId &&
+            await companies.IsMemberAsync(companyId, userId, ct);
+    }
 }

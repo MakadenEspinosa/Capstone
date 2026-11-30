@@ -2,6 +2,7 @@ using System.Security.Claims;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
 using ESEvents.Application.Departments;
+using ESEvents.Application.Companies;
 using ESEvents.Application.Events;
 using ESEvents.Application.Users;
 using ESEvents.Domain.Events;
@@ -18,6 +19,16 @@ namespace ESEvents.Web.Tests;
 
 public sealed class EventExportTests
 {
+    private static ICompanyService CompanyService(Guid companyId)
+    {
+        var companies = new Mock<ICompanyService>();
+        companies.Setup(c => c.GetForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CompanyDto(companyId, "Company", 1)]);
+        companies.Setup(c => c.GetMembersAsync(companyId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        return companies.Object;
+    }
+
     [Theory]
     [InlineData("docx", true)]
     [InlineData("xlsx", true)]
@@ -27,6 +38,7 @@ public sealed class EventExportTests
     {
         var userId = Guid.NewGuid();
         var departmentId = Guid.NewGuid();
+        var companyId = Guid.NewGuid();
         var eventService = new Mock<IEventService>();
         var departmentService = new Mock<IDepartmentService>();
         var userService = new Mock<IUserService>();
@@ -37,11 +49,11 @@ public sealed class EventExportTests
                 DateTimeOffset.Parse("2026-03-08T07:00:00Z"),
                 DateTimeOffset.Parse("2026-03-09T06:00:00Z"), It.IsAny<CancellationToken>()))
             .ReturnsAsync([calendarEvent]);
-        departmentService.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
+        departmentService.Setup(s => s.GetForCompanyAsync(companyId, userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new DepartmentDto(departmentId, "Operations", null, 0)]);
-        userService.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new UserDto(userId, "user@example.test", "Alex", "Example", null, null, SystemRole.User, UserStatus.Active)]);
-        var service = new EventExportService(eventService.Object, departmentService.Object, userService.Object);
+        userService.Setup(s => s.GetAsync(userId, userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserDto(userId, "user@example.test", "Alex", "Example", null, null, SystemRole.User, UserStatus.Active));
+        var service = new EventExportService(eventService.Object, departmentService.Object, userService.Object, CompanyService(companyId));
 
         var bytes = await service.ExportAsync(userId, false, new DateOnly(2026, 3, 8), new DateOnly(2026, 3, 8),
             "America/Denver", includeParticipants, format);
@@ -77,14 +89,14 @@ public sealed class EventExportTests
             if (includeParticipants) Assert.Contains("Alex Example (Organizer)", cells[6].InnerText);
         }
         eventService.VerifyAll();
-        userService.Verify(s => s.GetAllAsync(It.IsAny<CancellationToken>()), includeParticipants ? Times.Once : Times.Never);
+        userService.Verify(s => s.GetAsync(userId, userId, It.IsAny<CancellationToken>()), includeParticipants ? Times.Once : Times.Never);
     }
 
     [Fact]
     public async Task Export_RejectsInvalidRangeBeforeLoadingEvents()
     {
         var events = new Mock<IEventService>();
-        var service = new EventExportService(events.Object, Mock.Of<IDepartmentService>(), Mock.Of<IUserService>());
+        var service = new EventExportService(events.Object, Mock.Of<IDepartmentService>(), Mock.Of<IUserService>(), CompanyService(Guid.NewGuid()));
         await Assert.ThrowsAsync<ArgumentException>(() => service.ExportAsync(Guid.NewGuid(), false,
             new DateOnly(2026, 3, 9), new DateOnly(2026, 3, 8), "UTC", false, "xlsx"));
         events.VerifyNoOtherCalls();
@@ -96,7 +108,7 @@ public sealed class EventExportTests
     public async Task Export_RejectsInvalidOptions(string zone, string format)
     {
         var events = new Mock<IEventService>();
-        var service = new EventExportService(events.Object, Mock.Of<IDepartmentService>(), Mock.Of<IUserService>());
+        var service = new EventExportService(events.Object, Mock.Of<IDepartmentService>(), Mock.Of<IUserService>(), CompanyService(Guid.NewGuid()));
         await Assert.ThrowsAsync<ArgumentException>(() => service.ExportAsync(Guid.NewGuid(), false,
             new DateOnly(2026, 3, 8), new DateOnly(2026, 3, 8), zone, false, format));
         events.VerifyNoOtherCalls();
@@ -111,7 +123,7 @@ public sealed class EventExportTests
         events.Setup(s => s.GetCalendarEventsAsync(It.IsAny<Guid>(), false, It.IsAny<DateTimeOffset>(),
                 It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        var service = new EventExportService(events.Object, Mock.Of<IDepartmentService>(), Mock.Of<IUserService>());
+        var service = new EventExportService(events.Object, Mock.Of<IDepartmentService>(), Mock.Of<IUserService>(), CompanyService(Guid.NewGuid()));
         var bytes = await service.ExportAsync(Guid.NewGuid(), false, new DateOnly(2026, 3, 8),
             new DateOnly(2026, 3, 8), "UTC", false, format);
         using var stream = new MemoryStream(bytes);
@@ -140,14 +152,14 @@ public sealed class EventExportTests
             .ReturnsAsync([new CalendarEventDto(Guid.NewGuid(), "Visible event", null,
                 DateTimeOffset.Parse("2026-03-08T16:00:00Z"), DateTimeOffset.Parse("2026-03-08T17:00:00Z"),
                 false, null, EventRole.Member, false, [new EventParticipantDto(Guid.NewGuid(), EventRole.Organizer)])]);
-        var service = new EventExportService(events.Object, Mock.Of<IDepartmentService>(), users.Object);
+        var service = new EventExportService(events.Object, Mock.Of<IDepartmentService>(), users.Object, CompanyService(Guid.NewGuid()));
 
         var bytes = await service.ExportAsync(userId, false, new DateOnly(2026, 3, 8),
             new DateOnly(2026, 3, 8), "UTC", true, "docx");
 
         using var document = WordprocessingDocument.Open(new MemoryStream(bytes), false);
         Assert.Contains("Available only to event organizers and administrators", document.MainDocumentPart!.Document.InnerText);
-        users.Verify(s => s.GetAllAsync(It.IsAny<CancellationToken>()), Times.Never);
+        users.Verify(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

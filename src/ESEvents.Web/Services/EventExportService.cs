@@ -2,6 +2,7 @@ using System.Globalization;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using ESEvents.Application.Departments;
+using ESEvents.Application.Companies;
 using ESEvents.Application.Events;
 using ESEvents.Application.Users;
 using S = DocumentFormat.OpenXml.Spreadsheet;
@@ -12,7 +13,8 @@ namespace ESEvents.Web.Services;
 public sealed class EventExportService(
     IEventService events,
     IDepartmentService departments,
-    IUserService users) : IEventExportService
+    IUserService users,
+    ICompanyService companies) : IEventExportService
 {
     public async Task<byte[]> ExportAsync(
         Guid userId, bool isAdministrator, DateOnly start, DateOnly end,
@@ -48,14 +50,24 @@ public sealed class EventExportService(
         var rangeStart = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(startLocal, zone));
         var rangeEnd = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(endLocal, zone));
         var visibleEvents = await events.GetCalendarEventsAsync(userId, isAdministrator, rangeStart, rangeEnd, ct);
+        var membership = await companies.GetForUserAsync(userId, ct);
+        if (membership.Count != 1)
+            throw new UnauthorizedAccessException("An active company membership is required.");
+        var companyId = membership[0].Id;
 
         var departmentNames = visibleEvents.Any(e => e.DepartmentId.HasValue)
-            ? (await departments.GetAllAsync(ct)).ToDictionary(d => d.Id, d => d.Name)
+            ? (await departments.GetForCompanyAsync(companyId, userId, ct)).ToDictionary(d => d.Id, d => d.Name)
             : new Dictionary<Guid, string>();
 
-        var userNames = includeParticipants && visibleEvents.Any(e => e.CanManage && e.Participants.Count > 0)
-            ? (await users.GetAllAsync(ct)).ToDictionary(u => u.Id, u => $"{u.FirstName} {u.LastName}")
-            : new Dictionary<Guid, string>();
+        var userNames = new Dictionary<Guid, string>();
+        if (includeParticipants && visibleEvents.Any(e => e.CanManage && e.Participants.Count > 0))
+        {
+            foreach (var member in await companies.GetMembersAsync(companyId, userId, ct))
+                userNames[member.UserId] = $"{member.FirstName} {member.LastName}";
+            var currentUser = await users.GetAsync(userId, userId, ct);
+            if (currentUser is not null)
+                userNames[currentUser.Id] = $"{currentUser.FirstName} {currentUser.LastName}";
+        }
 
         var rows = visibleEvents.OrderBy(e => e.Start).Select(e => new ExportRow(
             e.Title, e.Description ?? string.Empty,

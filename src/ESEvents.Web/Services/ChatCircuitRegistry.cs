@@ -3,7 +3,7 @@ using ESEvents.Application.Chat;
 
 namespace ESEvents.Web.Services;
 
-public sealed class ChatCircuitRegistry
+public sealed class ChatCircuitRegistry(ILogger<ChatCircuitRegistry> logger)
 {
     private sealed record Registration(
         Guid UserId,
@@ -12,7 +12,8 @@ public sealed class ChatCircuitRegistry
         Action<string> MessagesRead,
         Action<string> UserOnline,
         Action<string> UserOffline,
-        Action<string> UserTyping);
+        Action<string> UserTyping,
+        Action AccessRevoked);
 
     private readonly ConcurrentDictionary<Guid, Registration> _registrations = new();
 
@@ -23,11 +24,12 @@ public sealed class ChatCircuitRegistry
         Action<string> messagesRead,
         Action<string> userOnline,
         Action<string> userOffline,
-        Action<string> userTyping)
+        Action<string> userTyping,
+        Action accessRevoked)
     {
         var id = Guid.NewGuid();
         var registration = new Registration(
-            userId, companyId, messageReceived, messagesRead, userOnline, userOffline, userTyping);
+            userId, companyId, messageReceived, messagesRead, userOnline, userOffline, userTyping, accessRevoked);
         var isFirstConnection = !_registrations.Values.Any(item =>
             item.CompanyId == companyId && item.UserId == userId);
         _registrations[id] = registration;
@@ -43,14 +45,14 @@ public sealed class ChatCircuitRegistry
         foreach (var registration in _registrations.Values.Where(item =>
                      item.CompanyId == message.CompanyId &&
                      (item.UserId == message.SenderId || item.UserId == message.ReceiverId)))
-            registration.MessageReceived(message);
+            Notify(() => registration.MessageReceived(message));
     }
 
     public void PublishTyping(Guid companyId, Guid senderId, Guid recipientId)
     {
         foreach (var registration in _registrations.Values.Where(item =>
                      item.CompanyId == companyId && item.UserId == recipientId))
-            registration.UserTyping(senderId.ToString());
+            Notify(() => registration.UserTyping(senderId.ToString()));
     }
 
     public void PublishMessagesRead(Guid companyId, Guid readerId, Guid senderId)
@@ -58,7 +60,7 @@ public sealed class ChatCircuitRegistry
         foreach (var registration in _registrations.Values.Where(item =>
                      item.CompanyId == companyId &&
                      (item.UserId == readerId || item.UserId == senderId)))
-            registration.MessagesRead(readerId.ToString());
+            Notify(() => registration.MessagesRead(readerId.ToString()));
     }
 
     public IReadOnlyList<Guid> GetOnlineUsers(Guid companyId) =>
@@ -66,6 +68,20 @@ public sealed class ChatCircuitRegistry
             .Select(item => item.UserId)
             .Distinct()
             .ToArray();
+
+    public void Revoke(Guid companyId, Guid userId)
+    {
+        var matches = _registrations.Where(pair =>
+            pair.Value.CompanyId == companyId && pair.Value.UserId == userId).ToArray();
+        foreach (var (id, registration) in matches)
+        {
+            if (_registrations.TryRemove(id, out _))
+                Notify(() => registration.AccessRevoked());
+        }
+        if (matches.Length > 0 &&
+            !_registrations.Values.Any(item => item.CompanyId == companyId && item.UserId == userId))
+            PublishPresence(companyId, userId, online: false);
+    }
 
     private void Unsubscribe(Guid registrationId)
     {
@@ -80,9 +96,22 @@ public sealed class ChatCircuitRegistry
         foreach (var registration in _registrations.Values.Where(item => item.CompanyId == companyId))
         {
             if (online)
-                registration.UserOnline(userId.ToString());
+                Notify(() => registration.UserOnline(userId.ToString()));
             else
-                registration.UserOffline(userId.ToString());
+                Notify(() => registration.UserOffline(userId.ToString()));
+        }
+    }
+
+    // One failing circuit must not break delivery to others or the sender's request.
+    private void Notify(Action callback)
+    {
+        try
+        {
+            callback();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Chat circuit callback failed");
         }
     }
 

@@ -33,6 +33,14 @@ public sealed class Department : Entity
         Touch();
     }
 
+    public void AssignCompany(Guid companyId)
+    {
+        if (companyId == Guid.Empty) throw new DomainException("Company id cannot be empty.");
+        if (CompanyId is not null) throw new DomainConflictException("The department is already assigned to a company.");
+        CompanyId = companyId;
+        Touch();
+    }
+
     public void AddMember(Guid userId)
     {
         if (userId == Guid.Empty) throw new DomainException("A user is required.");

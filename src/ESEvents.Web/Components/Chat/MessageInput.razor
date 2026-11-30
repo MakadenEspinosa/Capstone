@@ -93,7 +93,7 @@
             await OnSendMessage.InvokeAsync(message);
             messageContent = "";
             isTypingIndicatorShown = false;
-            typingReset?.Cancel();
+            CancelTypingReset();
             
             // Focus input for next message
             if (messageInput != null)
@@ -126,9 +126,18 @@
         }
     }
 
+    private void CancelTypingReset()
+    {
+        var reset = typingReset;
+        typingReset = null;
+        if (reset is null) return;
+        reset.Cancel();
+        reset.Dispose();
+    }
+
     private void ScheduleTypingReset()
     {
-        typingReset?.Cancel();
+        CancelTypingReset();
         var reset = new CancellationTokenSource();
         typingReset = reset;
         _ = ResetTypingIndicatorAsync(reset);
@@ -143,17 +152,15 @@
             {
                 if (!ReferenceEquals(typingReset, reset)) return;
                 typingReset = null;
+                reset.Dispose();
                 isTypingIndicatorShown = false;
             });
         }
-        catch (OperationCanceledException) when (reset.IsCancellationRequested) { }
-        finally { reset.Dispose(); }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
     }
 
-    public void Dispose()
-    {
-        typingReset?.Cancel();
-    }
+    public void Dispose() => CancelTypingReset();
 }
 
 <style>

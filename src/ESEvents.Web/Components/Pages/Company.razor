@@ -9,8 +9,9 @@
 <PageTitle>Company | E-S Events</PageTitle>
 <MudText Typo="Typo.h4" GutterBottom="true">Company</MudText>
 <MudAlert Severity="Severity.Warning" Class="form-alert">
-    Company isolation is not implemented yet. Do not use this application for
-    separate companies' private data until company isolation is complete.
+    Company isolation code is implemented but this deployment has not yet been
+    verified. Do not use separate companies' confidential data until the updated
+    application and database migrations have been deployed and checked.
 </MudAlert>
 @if (!string.IsNullOrEmpty(message))
 {
@@ -71,9 +72,50 @@ else
                         <MudButton Variant="Variant.Text" Disabled="@busy" OnClick="() => TransferAsync(member.UserId)">Transfer ownership</MudButton>
                     }
                 }
+                @if (CanRemove(member))
+                {
+                    <MudButton Variant="Variant.Text" Color="Color.Error" Disabled="@busy"
+                               OnClick="() => PrepareRemovalAsync(member)">Remove member</MudButton>
+                }
             }
         }
     </MudPaper>
+
+    @if (memberToRemove is not null)
+    {
+        <MudPaper Class="page-panel" Elevation="1">
+            <MudText Typo="Typo.h6">Remove @memberToRemove.FirstName @memberToRemove.LastName</MudText>
+            <MudText>They will lose access to company events, departments, chat, and pending event notifications.</MudText>
+            @if (removalRequirements.Count == 0)
+            {
+                <MudText>No sole-organizer events require a replacement.</MudText>
+            }
+            @foreach (var requirement in removalRequirements)
+            {
+                <MudText Class="field-gap">@requirement.Title (@requirement.Start.ToLocalTime().ToString("g"))</MudText>
+                @if (requirement.EligibleOrganizers.Count == 0)
+                {
+                    <MudText Color="Color.Error">No other active company participant can take over. Add another participant first.</MudText>
+                }
+                else
+                {
+                    <MudSelect T="Guid?" Label="Replacement organizer"
+                               Value="@GetReplacement(requirement.EventId)"
+                               ValueChanged="@(value => SetReplacement(requirement.EventId, value))">
+                        @foreach (var candidate in requirement.EligibleOrganizers)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)candidate.UserId)">
+                                @($"{candidate.FirstName} {candidate.LastName}")
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                }
+            }
+            <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="@(!CanConfirmRemoval)"
+                       OnClick="ConfirmRemovalAsync">Remove member</MudButton>
+            <MudButton Variant="Variant.Outlined" OnClick="CancelRemoval">Cancel</MudButton>
+        </MudPaper>
+    }
 }
 
 @code {
@@ -91,8 +133,13 @@ else
     private string? generatedCode;
     private string? generatedCodeKind;
     private IReadOnlyList<CompanyManagementMemberDto> members = [];
+    private CompanyManagementMemberDto? memberToRemove;
+    private IReadOnlyList<MemberRemovalRequirement> removalRequirements = [];
+    private readonly Dictionary<Guid, Guid> replacementSelections = [];
     private string? message;
     private Severity severity = Severity.Info;
+    private bool CanConfirmRemoval => memberToRemove is not null && removalRequirements.All(requirement =>
+        requirement.EligibleOrganizers.Count > 0 && replacementSelections.ContainsKey(requirement.EventId));
 
     protected override async Task OnInitializedAsync()
     {
@@ -226,6 +273,61 @@ else
     private Task ChangeRoleAsync(CompanyManagementMemberDto member) => RunAsync(
         () => CompanyService.ChangeRoleAsync(companies[0].Id, userId, member.UserId, member.Role != "Administrator"),
         "Member role updated.");
+
+    private bool CanRemove(CompanyManagementMemberDto member) =>
+        member.UserId != userId && member.Role != "Owner" &&
+        (member.Role != "Administrator" || isOwner);
+
+    private async Task PrepareRemovalAsync(CompanyManagementMemberDto member)
+    {
+        if (!CanRemove(member) || busy || companies.Count != 1) return;
+        try
+        {
+            memberToRemove = member;
+            replacementSelections.Clear();
+            removalRequirements = await CompanyService.GetMemberRemovalRequirementsAsync(
+                companies[0].Id, member.UserId, userId);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not prepare removal of company member {MemberId}", member.UserId);
+            memberToRemove = null;
+            message = "Could not load affected events. The member was not removed.";
+            severity = Severity.Error;
+        }
+    }
+
+    private Guid? GetReplacement(Guid eventId) =>
+        replacementSelections.TryGetValue(eventId, out var userId) ? userId : null;
+
+    private void SetReplacement(Guid eventId, Guid? userId)
+    {
+        if (userId is { } value) replacementSelections[eventId] = value;
+        else replacementSelections.Remove(eventId);
+    }
+
+    private void CancelRemoval()
+    {
+        memberToRemove = null;
+        removalRequirements = [];
+        replacementSelections.Clear();
+    }
+
+    private async Task ConfirmRemovalAsync()
+    {
+        if (!CanConfirmRemoval || memberToRemove is null || companies.Count != 1) return;
+        var target = memberToRemove;
+        if (!await JavaScript.InvokeAsync<bool>("confirm",
+                $"Remove {target.FirstName} {target.LastName} from {companies[0].Name}? This revokes access and removes their event and department memberships."))
+            return;
+        await RunAsync(async () =>
+        {
+            var replacements = replacementSelections
+                .Select(pair => new EventOrganizerReplacement(pair.Key, pair.Value)).ToArray();
+            await CompanyService.RemoveMemberAsync(companies[0].Id, target.UserId, userId, replacements);
+            CancelRemoval();
+        }, "Member removed and company access revoked.");
+    }
 
     private async Task TransferAsync(Guid successor)
     {

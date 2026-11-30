@@ -50,6 +50,33 @@ internal sealed class CompanyRepository(AppDbContext db) : ICompanyRepository
             member.UserId == userId &&
             db.Users.Any(user => user.Id == userId && user.Status == UserStatus.Active), ct);
 
+    public Task<CompanyRole?> GetRoleAsync(Guid companyId, Guid userId, CancellationToken ct = default) =>
+        db.Set<CompanyMember>().AsNoTracking()
+            .Where(member => member.CompanyId == companyId && member.UserId == userId)
+            .Select(member => (CompanyRole?)member.Role).FirstOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyList<Guid>> LockMembersForShareAsync(
+        Guid companyId, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
+    {
+        var ids = userIds.Distinct().Order().ToArray();
+        if (ids.Length == 0) return [];
+        return await db.Set<CompanyMember>().FromSql($"""
+            SELECT * FROM company_members
+            WHERE "CompanyId" = {companyId} AND "UserId" = ANY ({ids})
+            ORDER BY "UserId"
+            FOR SHARE
+            """).Select(member => member.UserId).ToArrayAsync(ct);
+    }
+
+    public async Task LockMemberForRemovalAsync(Guid companyId, Guid userId, CancellationToken ct = default)
+    {
+        await db.Set<CompanyMember>().FromSql($"""
+            SELECT * FROM company_members
+            WHERE "CompanyId" = {companyId} AND "UserId" = {userId}
+            FOR UPDATE
+            """).ToListAsync(ct);
+    }
+
     public Task<bool> IsActiveUserAsync(Guid userId, CancellationToken ct = default) =>
         db.Users.AnyAsync(user => user.Id == userId && user.Status == UserStatus.Active, ct);
 

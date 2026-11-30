@@ -63,7 +63,7 @@ matching the calendar's event-details view.
 Dates and times are shown in your browser's time zone, which is labeled in the
 report. Excel dates are stored as date/time values for sorting and filtering.
 
-## Company management (in progress)
+## Company management and data isolation
 
 The Company page moves company setup out of chat. An unassigned user can create
 a company (becoming its owner) or join with a company code. Company administrators
@@ -73,15 +73,47 @@ transfer ownership to another administrator. Generating a code invalidates its
 previous value; codes are shown only once and stored as hashes. Transferring
 ownership invalidates the administrator code.
 
-**Company data is not isolated yet. Do not use the application for confidential
-data from separate companies.** Member removal and account deletion for company
-members are blocked until event ownership and access revocation can be handled
-safely. Existing events and departments have not been deleted or migrated.
+**Do not use the current deployment for confidential data from separate
+companies until the updated application and migrations have been deployed and
+verified.** The application code scopes event, department, user-directory,
+export, chat, and notification access to company membership. Company-member
+removal transfers sole-organizer events to a selected active participant,
+removes the member from departments, cancels pending notifications, and revokes
+live chat access. A member must be removed from the company before their
+account can be suspended or deleted; ownership must be transferred before
+removing the owner.
 
-The initial isolation migration adds nullable company references to events and
-departments without assigning existing records. This is groundwork only: current
-creation flows do not populate those references, and queries and permissions do
-not yet enforce them. They must not be used as evidence of company isolation.
+The isolation migration adds nullable company references to events and
+departments without assigning existing records. Unassigned events and
+departments are hidden from ordinary company views and must be assigned through
+the platform-administrator recovery endpoints after their participants or
+members belong to the selected company. No legacy records are automatically
+assigned or deleted.
+
+Event notifications retain their company and recipient account and are canceled
+if the recipient is no longer an active member when delivery is attempted. The
+notification migration cancels existing unsent notifications that lack this
+information, preserving their records and message contents; sent and
+previously failed messages are unchanged. Stop older application instances and
+the mail worker before deploying these migrations. PostgreSQL migrations run
+automatically when the web application starts.
+
+Chat connection and circuit revocation currently use in-process registries.
+The supplied Compose deployment runs one web application instance; do not
+scale it horizontally without adding and validating distributed SignalR
+messaging and access revocation.
+
+For isolated local testing, `docker compose -f docker-compose.isolation-test.yml
+up -d --build` starts a separate application at `http://localhost:18080`, with
+its own PostgreSQL, Cassandra, and mail catcher. It uses separate Docker volumes
+and does not replace the normal deployment. The database password in this
+configuration is only for local disposable test data; do not use this setup
+for real company data. Stop it with `docker compose -f
+docker-compose.isolation-test.yml stop`; stopping preserves its test data.
+
+The department-name migration changes the database index and is applied at
+application startup. Rolling it back can fail if different companies have
+created departments with the same name; resolve such duplicates first.
 
 The onboarding migration enforces one company per account. If existing users
 belong to multiple companies, migration stops without choosing or removing any

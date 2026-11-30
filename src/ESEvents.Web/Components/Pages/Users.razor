@@ -1,9 +1,8 @@
 @page "/ui/users"
-@attribute [Authorize(Policy = "Administrator")]
+@attribute [Authorize]
 @inject IUserService UserService
 @inject IDepartmentService DepartmentService
-@inject IJSRuntime JavaScript
-@inject NavigationManager Navigation
+@inject ESEvents.Application.Companies.ICompanyService CompanyService
 
 <PageTitle>Users | E-S Events</PageTitle>
 <MudText Typo="Typo.h4" GutterBottom="true">Users</MudText>
@@ -59,10 +58,6 @@
             else
             {
                 <MudButton Size="Size.Small" Color="Color.Primary" OnClick="() => BeginEdit(user)">Edit</MudButton>
-                @if (user.Id != currentUserId)
-                {
-                    <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => DeleteAsync(user)">Delete</MudButton>
-                }
             }
         </MudTd>
     </RowTemplate>
@@ -134,11 +129,27 @@
     {
         var state = await AuthenticationStateTask;
         Guid.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out currentUserId);
-        departments = await DepartmentService.GetAllAsync();
-        await LoadUsersAsync();
+        var companies = await CompanyService.GetForUserAsync(currentUserId);
+        if (companies.Count == 1)
+            {
+                if (companies[0].CurrentUserRole is not ("Administrator" or "Owner"))
+                {
+                    message = "Company administrator access is required.";
+                    messageSeverity = Severity.Warning;
+                    return;
+                }
+                departments = await DepartmentService.GetForCompanyAsync(companies[0].Id, currentUserId);
+            }
+            else
+            {
+                message = "Join a company before managing users.";
+                messageSeverity = Severity.Warning;
+                return;
+            }
+            await LoadUsersAsync();
     }
 
-    private async Task LoadUsersAsync() => users = await UserService.GetAllAsync();
+    private async Task LoadUsersAsync() => users = await UserService.GetForCompanyAsync(currentUserId);
 
     private void BeginEdit(UserDto user)
     {
@@ -154,7 +165,7 @@
     private async Task ManageDepartmentsAsync(UserDto user)
     {
         departmentUser = user;
-        var memberships = await DepartmentService.GetForUserAsync(user.Id);
+        var memberships = await DepartmentService.GetForUserAsync(user.Id, currentUserId);
         selectedDepartmentIds = memberships.Select(d => d.Id).ToHashSet();
     }
 
@@ -174,7 +185,7 @@
 
         try
         {
-            await DepartmentService.SetForUserAsync(departmentUser.Id, selectedDepartmentIds);
+            await DepartmentService.SetForUserAsync(departmentUser.Id, currentUserId, selectedDepartmentIds);
             message = $"Departments updated for {departmentUser.Email}.";
             messageSeverity = Severity.Success;
             departmentUser = null;
@@ -193,7 +204,7 @@
 
         try
         {
-            await UserService.UpdateAsync(editing.Id, new UpdateUserRequest(editFirstName, editLastName, editPhoneNumber, editBio));
+            await UserService.UpdateAsync(editing.Id, currentUserId, new UpdateUserRequest(editFirstName, editLastName, editPhoneNumber, editBio));
             editing = null;
             message = "User updated.";
             messageSeverity = Severity.Success;
@@ -206,22 +217,4 @@
         }
     }
 
-    private async Task DeleteAsync(UserDto user)
-    {
-        if (!await JavaScript.InvokeAsync<bool>("confirm", $"Permanently delete {user.Email}? This cannot be undone."))
-            return;
-
-        try
-        {
-            await UserService.DeleteAsync(user.Id);
-            message = $"{user.Email} permanently deleted.";
-            messageSeverity = Severity.Success;
-            await LoadUsersAsync();
-        }
-        catch (Exception exception)
-        {
-            message = exception.Message;
-            messageSeverity = Severity.Error;
-        }
-    }
 }

@@ -12,6 +12,9 @@ public interface ICompanyRepository
     Task<IReadOnlyList<CompanyMemberDto>> GetActiveMembersAsync(
         Guid companyId, Guid excludedUserId, CancellationToken ct = default);
     Task<bool> IsMemberAsync(Guid companyId, Guid userId, CancellationToken ct = default);
+    Task<CompanyRole?> GetRoleAsync(Guid companyId, Guid userId, CancellationToken ct = default);
+    Task<IReadOnlyList<Guid>> LockMembersForShareAsync(Guid companyId, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default);
+    Task LockMemberForRemovalAsync(Guid companyId, Guid userId, CancellationToken ct = default);
     Task<bool> IsActiveUserAsync(Guid userId, CancellationToken ct = default);
     Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct = default);
     Task AddAsync(Company company, CancellationToken ct = default);

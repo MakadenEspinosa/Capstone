@@ -17,10 +17,8 @@
                     <MudIcon Icon="@Icons.Material.Filled.Chat" Class="mr-2" />
                     Chat
                 </MudButton>
-            <AuthorizeView Policy="Administrator" Context="adminContext">
-                    <MudButton Href="/ui/users" Color="Color.Inherit">Users</MudButton>
-                    <MudButton Href="/ui/departments" Color="Color.Inherit">Departments</MudButton>
-                </AuthorizeView>
+                <MudButton Href="/ui/users" Color="Color.Inherit">Users</MudButton>
+                <MudButton Href="/ui/departments" Color="Color.Inherit">Departments</MudButton>
                 <form action="/ui/auth/logout" method="post" class="inline-form">
                     <AntiforgeryToken />
                     <MudButton ButtonType="ButtonType.Submit" Color="Color.Inherit">Sign out</MudButton>

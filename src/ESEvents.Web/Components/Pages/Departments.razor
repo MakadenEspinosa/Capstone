@@ -1,7 +1,8 @@
 @page "/ui/departments"
-@attribute [Authorize(Policy = "Administrator")]
+@attribute [Authorize]
 @inject IDepartmentService DepartmentService
 @inject IUserService UserService
+@inject ESEvents.Application.Companies.ICompanyService CompanyService
 @inject IJSRuntime JavaScript
 
 <PageTitle>Departments | E-S Events</PageTitle>
@@ -12,12 +13,15 @@
     <MudAlert Severity="@messageSeverity" Class="form-alert">@message</MudAlert>
 }
 
+@if (canManage)
+{
 <MudPaper Class="page-panel" Elevation="1">
     <MudText Typo="Typo.subtitle1">New department</MudText>
     <MudTextField T="string" Label="Name" @bind-Value="newName" MaxLength="100" Class="field-gap" />
     <MudTextField T="string" Label="Description" @bind-Value="newDescription" MaxLength="500" Class="field-gap" />
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateAsync" Class="submit-button">Add department</MudButton>
 </MudPaper>
+}
 
 <MudTable T="DepartmentDto" Items="departments" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm" Class="users-table">
     <HeaderContent>
@@ -56,9 +60,12 @@
             }
             else
             {
-                <MudButton Size="Size.Small" Color="Color.Primary" OnClick="() => ManageMembersAsync(department.Id)">Members</MudButton>
-                <MudButton Size="Size.Small" OnClick="() => BeginEdit(department)">Edit</MudButton>
-                <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => DeleteAsync(department)">Delete</MudButton>
+                @if (canManage)
+                {
+                    <MudButton Size="Size.Small" Color="Color.Primary" OnClick="() => ManageMembersAsync(department.Id)">Members</MudButton>
+                    <MudButton Size="Size.Small" OnClick="() => BeginEdit(department)">Edit</MudButton>
+                    <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => DeleteAsync(department)">Delete</MudButton>
+                }
             }
         </MudTd>
     </RowTemplate>
@@ -113,17 +120,36 @@
     private string? editDescription;
     private string? message;
     private Severity messageSeverity = Severity.Success;
+    private Guid currentUserId;
+    private Guid companyId;
+    private bool canManage;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
     private IEnumerable<UserDto> availableUsers =>
         allUsers.Where(u => selected is null || selected.Members.All(m => m.UserId != u.Id));
 
     protected override async Task OnInitializedAsync()
     {
-        allUsers = await UserService.GetAllAsync();
+        var state = await AuthenticationStateTask;
+        if (!Guid.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out currentUserId))
+            return;
+        var companies = await CompanyService.GetForUserAsync(currentUserId);
+        if (companies.Count != 1)
+        {
+            message = "Join a company before managing departments.";
+            messageSeverity = Severity.Warning;
+            return;
+        }
+        companyId = companies[0].Id;
+        canManage = companies[0].CurrentUserRole is "Administrator" or "Owner";
+        if (canManage)
+            allUsers = (await UserService.GetForCompanyAsync(currentUserId)).Where(u => u.Status == UserStatus.Active).ToArray();
         await LoadAsync();
     }
 
-    private async Task LoadAsync() => departments = await DepartmentService.GetAllAsync();
+    private async Task LoadAsync() => departments = await DepartmentService.GetForCompanyAsync(companyId, currentUserId);
 
     private async Task RunAsync(Func<Task> action, string successMessage)
     {
@@ -142,7 +168,7 @@
 
     private Task CreateAsync() => RunAsync(async () =>
     {
-        await DepartmentService.CreateAsync(new CreateDepartmentRequest(newName, newDescription));
+        await DepartmentService.CreateAsync(currentUserId, new CreateDepartmentRequest(newName, newDescription));
         newName = string.Empty;
         newDescription = null;
         await LoadAsync();
@@ -160,9 +186,9 @@
     private Task SaveAsync() => RunAsync(async () =>
     {
         if (editingId is not { } id) return;
-        await DepartmentService.UpdateAsync(id, new UpdateDepartmentRequest(editName, editDescription));
+        await DepartmentService.UpdateAsync(id, currentUserId, new UpdateDepartmentRequest(editName, editDescription));
         editingId = null;
-        if (selected?.Id == id) selected = await DepartmentService.GetAsync(id);
+        if (selected?.Id == id) selected = await DepartmentService.GetAsync(id, currentUserId);
         await LoadAsync();
     }, "Department updated.");
 
@@ -173,7 +199,7 @@
 
         await RunAsync(async () =>
         {
-            await DepartmentService.DeleteAsync(department.Id);
+            await DepartmentService.DeleteAsync(department.Id, currentUserId);
             if (selected?.Id == department.Id) selected = null;
             await LoadAsync();
         }, $"{department.Name} deleted.");
@@ -182,7 +208,7 @@
     private async Task ManageMembersAsync(Guid id)
     {
         userToAdd = null;
-        selected = await DepartmentService.GetAsync(id);
+        selected = await DepartmentService.GetAsync(id, currentUserId);
     }
 
     private void CloseMembers() => selected = null;
@@ -190,7 +216,7 @@
     private Task AddMemberAsync() => RunAsync(async () =>
     {
         if (selected is null || userToAdd is not { } userId) return;
-        selected = await DepartmentService.AddMemberAsync(selected.Id, userId);
+        selected = await DepartmentService.AddMemberAsync(selected.Id, userId, currentUserId);
         userToAdd = null;
         await LoadAsync();
     }, "Member added.");
@@ -198,7 +224,7 @@
     private Task RemoveMemberAsync(DepartmentMemberDto member) => RunAsync(async () =>
     {
         if (selected is null) return;
-        selected = await DepartmentService.RemoveMemberAsync(selected.Id, member.UserId);
+        selected = await DepartmentService.RemoveMemberAsync(selected.Id, member.UserId, currentUserId);
         await LoadAsync();
     }, "Member removed.");
 }

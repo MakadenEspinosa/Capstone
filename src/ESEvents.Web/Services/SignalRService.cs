@@ -25,7 +25,9 @@ public sealed class SignalRService(
 
     public async Task ConnectAsync(Guid userId, Guid companyId)
     {
-        if (!await companies.IsMemberAsync(companyId, userId))
+        var companyIds = await companies.GetCompanyIdsForUserAsync(userId);
+        if (companyIds.Count != 1 || companyIds[0] != companyId ||
+            !await companies.IsMemberAsync(companyId, userId))
             throw new UnauthorizedAccessException("You are not a member of this company.");
 
         if (IsConnected && _userId == userId && _companyId == companyId) return;
@@ -39,7 +41,8 @@ public sealed class SignalRService(
             readerId => OnMessagesRead?.Invoke(readerId),
             userIdValue => OnUserOnline?.Invoke(userIdValue),
             userIdValue => OnUserOffline?.Invoke(userIdValue),
-            userIdValue => OnUserTyping?.Invoke(userIdValue));
+            userIdValue => OnUserTyping?.Invoke(userIdValue),
+            HandleAccessRevoked);
         OnConnectionStateChanged?.Invoke(true);
     }
 
@@ -50,6 +53,12 @@ public sealed class SignalRService(
         _subscription = null;
         OnConnectionStateChanged?.Invoke(false);
         return Task.CompletedTask;
+    }
+
+    private void HandleAccessRevoked()
+    {
+        _subscription = null;
+        OnConnectionStateChanged?.Invoke(false);
     }
 
     public async Task ReconnectAsync(Guid userId, Guid companyId)

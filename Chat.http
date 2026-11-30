@@ -2,6 +2,8 @@
 @cookies = replace-with-all-cookies-from-your-authenticated-session
 @companyId = replace-with-company-id
 @otherUserId = replace-with-another-active-company-member-id
+@eventId = replace-with-event-id
+@departmentId = replace-with-department-id
 @csrfToken = copy-request-token-from-csrf-response
 
 ### Get a CSRF request token before authenticated writes
@@ -11,7 +13,7 @@ GET {{baseUrl}}/api/auth/csrf
 GET {{baseUrl}}/api/companies
 Cookie: {{cookies}}
 
-### Create a company (system administrator only)
+### Create a company (active unassigned account)
 POST {{baseUrl}}/api/companies
 Content-Type: application/json
 Cookie: {{cookies}}
@@ -29,15 +31,49 @@ Cookie: {{cookies}}
 GET {{baseUrl}}/api/companies/{{companyId}}/members
 Cookie: {{cookies}}
 
-### Add an active user to a company (system administrator only)
+### Add an active unassigned user to a company (company administrator)
 PUT {{baseUrl}}/api/companies/{{companyId}}/members/{{otherUserId}}
 Cookie: {{cookies}}
 X-CSRF-TOKEN: {{csrfToken}}
 
-### Remove a user from a company (system administrator only)
+### Get replacement organizer requirements before removing a member
+GET {{baseUrl}}/api/companies/{{companyId}}/members/{{otherUserId}}/removal-requirements
+Cookie: {{cookies}}
+
+### Remove a user from a company (include one replacement per sole-organizer event)
 DELETE {{baseUrl}}/api/companies/{{companyId}}/members/{{otherUserId}}
+Content-Type: application/json
 Cookie: {{cookies}}
 X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "replacements": [
+    {
+      "eventId": "{{eventId}}",
+      "userId": "replace-with-an-eligible-active-company-member-id"
+    }
+  ]
+}
+
+### Assign an unassigned legacy department (platform administrator only)
+POST {{baseUrl}}/api/companies/recovery/departments/{{departmentId}}
+Content-Type: application/json
+Cookie: {{cookies}}
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "companyId": "{{companyId}}"
+}
+
+### Assign an unassigned legacy event after its department (if any) (platform administrator only)
+POST {{baseUrl}}/api/companies/recovery/events/{{eventId}}
+Content-Type: application/json
+Cookie: {{cookies}}
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "companyId": "{{companyId}}"
+}
 
 ### Create or retrieve a one-to-one conversation
 POST {{baseUrl}}/api/chat/conversations

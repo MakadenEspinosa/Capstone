@@ -20,6 +20,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Conversation> ChatConversations => Set<Conversation>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
+    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default)
+    {
+        await using var transaction = await Database.BeginTransactionAsync(ct);
+        await action(ct);
+        await transaction.CommitAsync(ct);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

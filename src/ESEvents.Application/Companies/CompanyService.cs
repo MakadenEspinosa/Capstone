@@ -1,12 +1,37 @@
 using ESEvents.Domain.Companies;
 using ESEvents.Domain.Common;
+using ESEvents.Application.Abstractions;
+using ESEvents.Application.Departments;
+using ESEvents.Application.Events;
+using ESEvents.Application.Notifications;
+using ESEvents.Domain.Events;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace ESEvents.Application.Companies;
 
-public sealed class CompanyService(ICompanyRepository companies) : ICompanyService
+public sealed class CompanyService : ICompanyService
 {
+    private readonly ICompanyRepository companies;
+    private readonly IEventRepository? events;
+    private readonly IDepartmentRepository? departments;
+    private readonly IOutboxRepository? outbox;
+    private readonly IUnitOfWork? uow;
+    private readonly ICompanyAccessRevoker? accessRevoker;
+
+    public CompanyService(ICompanyRepository companies) => this.companies = companies;
+
+    public CompanyService(ICompanyRepository companies, IEventRepository events, IDepartmentRepository departments,
+        IOutboxRepository outbox, IUnitOfWork uow, ICompanyAccessRevoker accessRevoker)
+    {
+        this.companies = companies;
+        this.events = events;
+        this.departments = departments;
+        this.outbox = outbox;
+        this.uow = uow;
+        this.accessRevoker = accessRevoker;
+    }
+
     public async Task<CompanyDto> CreateAsync(string name, Guid creatorId, CancellationToken ct = default)
     {
         if (creatorId == Guid.Empty) throw new DomainException("A company creator is required.");
@@ -58,10 +83,72 @@ public sealed class CompanyService(ICompanyRepository companies) : ICompanyServi
         return ToDto(company);
     }
 
-    public async Task<CompanyDto?> RemoveMemberAsync(Guid companyId, Guid userId, Guid requesterId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<MemberRemovalRequirement>> GetMemberRemovalRequirementsAsync(
+        Guid companyId, Guid userId, Guid requesterId, CancellationToken ct = default)
     {
         await EnsureManagerAsync(companyId, requesterId, false, ct);
-        throw new DomainConflictException("Member removal is unavailable until company isolation and event ownership are implemented.");
+        EnsureRemovalConfigured();
+        await EnsureCanRemoveRoleAsync(companyId, userId, requesterId, ct);
+        var members = await companies.GetActiveMembersAsync(companyId, userId, ct);
+        var memberById = members.ToDictionary(member => member.UserId);
+        var affected = await events!.GetForCompanyAndParticipantAsync(companyId, userId, ct);
+        return affected.Where(item => item.Participants.Any(p => p.UserId == userId && p.Role == EventRole.Organizer) &&
+                !item.Participants.Any(p => p.UserId != userId && p.Role == EventRole.Organizer))
+            .Select(item => new MemberRemovalRequirement(item.Id, item.Title, item.StartsAtUtc,
+                item.Participants.Where(p => p.UserId != userId && memberById.ContainsKey(p.UserId))
+                    .Select(p => memberById[p.UserId]).DistinctBy(member => member.UserId).ToArray()))
+            .ToArray();
+    }
+
+    public async Task<CompanyDto?> RemoveMemberAsync(
+        Guid companyId, Guid userId, Guid requesterId,
+        IReadOnlyList<EventOrganizerReplacement> replacements, CancellationToken ct = default)
+    {
+        await EnsureManagerAsync(companyId, requesterId, false, ct);
+        EnsureRemovalConfigured();
+        CompanyDto? result = null;
+        await uow!.ExecuteInTransactionAsync(async token =>
+        {
+            await outbox!.CancelPendingForRecipientAsync(
+                companyId, userId, "Canceled: recipient was removed from the company.", token);
+            await companies.LockMemberForRemovalAsync(companyId, userId, token);
+            await companies.LockMembersForShareAsync(companyId, [requesterId], token);
+            var company = await EnsureManagerAsync(companyId, requesterId, false, token);
+            await EnsureCanRemoveRoleAsync(companyId, userId, requesterId, token);
+            var affected = await events!.GetForCompanyAndParticipantAsync(companyId, userId, token);
+            var required = affected.Where(item => item.Participants.Any(p => p.UserId == userId && p.Role == EventRole.Organizer) &&
+                    !item.Participants.Any(p => p.UserId != userId && p.Role == EventRole.Organizer))
+                .ToDictionary(item => item.Id);
+            var selected = replacements.ToDictionary(item => item.EventId, item => item.UserId);
+            if (selected.Count != required.Count || required.Keys.Any(id => !selected.ContainsKey(id)))
+                throw new DomainConflictException("Choose a replacement organizer for every event where this member is the sole organizer.");
+
+            var members = await companies.GetActiveMembersAsync(companyId, userId, token);
+            var activeMemberIds = members.Select(member => member.UserId).ToHashSet();
+            foreach (var (eventId, replacementId) in selected)
+            {
+                if (!required.TryGetValue(eventId, out var item))
+                    throw new DomainException("A replacement was supplied for an event that does not require one.");
+                if (!activeMemberIds.Contains(replacementId) ||
+                    !item.Participants.Any(p => p.UserId == replacementId))
+                    throw new DomainException("Replacement organizers must be active company members who already participate in the event.");
+                item.ChangeParticipantRole(replacementId, EventRole.Organizer);
+            }
+
+            foreach (var item in affected)
+                item.RemoveParticipant(userId);
+            foreach (var department in await departments!.GetForUserAsync(userId, token))
+                if (department.CompanyId == companyId)
+                    department.RemoveMember(userId);
+
+            await accessRevoker!.RevokeAsync(companyId, userId, token);
+            company.RemoveMember(userId);
+            await companies.SaveChangesAsync(token);
+            await uow.SaveChangesAsync(token);
+            result = ToDto(company);
+        }, ct);
+        await accessRevoker!.RevokeAsync(companyId, userId, ct);
+        return result;
     }
 
     public async Task<IReadOnlyList<Guid>> GetCompanyIdsForUserAsync(Guid userId, CancellationToken ct = default) =>
@@ -133,6 +220,56 @@ public sealed class CompanyService(ICompanyRepository companies) : ICompanyServi
         await companies.SaveChangesAsync(ct);
     }
 
+    public async Task RecoverLegacyEventAsync(Guid eventId, Guid companyId, Guid requesterId, CancellationToken ct = default)
+    {
+        await EnsurePlatformAdministratorAsync(requesterId, ct);
+        await uow!.ExecuteInTransactionAsync(async token =>
+        {
+            var company = await companies.GetByIdAsync(companyId, token)
+                ?? throw new KeyNotFoundException("Company not found.");
+            var item = await events!.GetUnassignedAsync(eventId, token)
+                ?? throw new KeyNotFoundException("Unassigned event not found.");
+            var participantIds = item.Participants.Select(participant => participant.UserId).Distinct().ToArray();
+            var locked = await companies.LockMembersForShareAsync(companyId, participantIds, token);
+            if (locked.Count != participantIds.Length)
+                throw new DomainConflictException("Every event participant must be an active member of the selected company before recovery.");
+            foreach (var participantId in participantIds)
+                if (!await companies.IsMemberAsync(companyId, participantId, token))
+                    throw new DomainConflictException("Every event participant must be an active member of the selected company before recovery.");
+            if (item.DepartmentId is { } departmentId)
+            {
+                var department = await departments!.GetByIdAsync(departmentId, token);
+                if (department?.CompanyId != companyId)
+                    throw new DomainConflictException("Assign the event's department to this company first.");
+            }
+            item.AssignCompany(company.Id);
+            await uow.SaveChangesAsync(token);
+        }, ct);
+    }
+
+    public async Task RecoverLegacyDepartmentAsync(Guid departmentId, Guid companyId, Guid requesterId, CancellationToken ct = default)
+    {
+        await EnsurePlatformAdministratorAsync(requesterId, ct);
+        await uow!.ExecuteInTransactionAsync(async token =>
+        {
+            var company = await companies.GetByIdAsync(companyId, token)
+                ?? throw new KeyNotFoundException("Company not found.");
+            var department = await departments!.GetUnassignedAsync(departmentId, token)
+                ?? throw new KeyNotFoundException("Unassigned department not found.");
+            var memberIds = department.Members.Select(member => member.UserId).Distinct().ToArray();
+            var locked = await companies.LockMembersForShareAsync(companyId, memberIds, token);
+            if (locked.Count != memberIds.Length)
+                throw new DomainConflictException("Every department member must be an active member of the selected company before recovery.");
+            foreach (var memberId in memberIds)
+                if (!await companies.IsMemberAsync(companyId, memberId, token))
+                    throw new DomainConflictException("Every department member must be an active member of the selected company before recovery.");
+            if (await departments.NameExistsAsync(companyId, department.NormalizedName, department.Id, token))
+                throw new DomainConflictException("A department with this name already exists in the selected company.");
+            department.AssignCompany(company.Id);
+            await uow.SaveChangesAsync(token);
+        }, ct);
+    }
+
     public async Task<IReadOnlyList<CompanyManagementMemberDto>> GetManagementMembersAsync(
         Guid companyId, Guid requesterId, CancellationToken ct = default)
     {
@@ -147,7 +284,8 @@ public sealed class CompanyService(ICompanyRepository companies) : ICompanyServi
         await EnsureMemberAsync(companyId, userId, ct);
         var company = await companies.GetByIdAsync(companyId, ct)
             ?? throw new KeyNotFoundException("Company not found.");
-        var role = company.Members.Single(m => m.UserId == userId).Role;
+        var role = await companies.GetRoleAsync(companyId, userId, ct)
+            ?? company.Members.Single(member => member.UserId == userId).Role;
         if (role != CompanyRole.Owner && (ownerOnly || role != CompanyRole.Administrator))
             throw new UnauthorizedAccessException(ownerOnly ? "Only the company owner can do this." : "Company administrator access is required.");
         return company;
@@ -160,6 +298,30 @@ public sealed class CompanyService(ICompanyRepository companies) : ICompanyServi
     {
         if (!await companies.IsMemberAsync(companyId, userId, ct))
             throw new UnauthorizedAccessException("You are not a member of this company.");
+    }
+
+    private async Task EnsurePlatformAdministratorAsync(Guid requesterId, CancellationToken ct)
+    {
+        if (!await companies.IsPlatformAdministratorAsync(requesterId, ct))
+            throw new UnauthorizedAccessException("Platform administrator access is required.");
+    }
+
+    private void EnsureRemovalConfigured()
+    {
+        if (events is null || departments is null || outbox is null || uow is null || accessRevoker is null)
+            throw new InvalidOperationException("Company member removal dependencies are not configured.");
+    }
+
+    private async Task EnsureCanRemoveRoleAsync(Guid companyId, Guid userId, Guid requesterId, CancellationToken ct)
+    {
+        var targetRole = await companies.GetRoleAsync(companyId, userId, ct)
+            ?? throw new KeyNotFoundException("Company member not found.");
+        var requesterRole = await companies.GetRoleAsync(companyId, requesterId, ct)
+            ?? throw new UnauthorizedAccessException("An active company membership is required.");
+        if (targetRole == CompanyRole.Owner)
+            throw new DomainConflictException("Transfer ownership before removing the company owner.");
+        if (targetRole == CompanyRole.Administrator && requesterRole != CompanyRole.Owner)
+            throw new UnauthorizedAccessException("Only the company owner can remove another administrator.");
     }
 
     private static CompanyDto ToDto(Company company) =>

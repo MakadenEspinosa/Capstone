@@ -1,0 +1,62 @@
+name: capstone-isolation-test
+
+services:
+  postgresql:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: isolation_test
+      POSTGRES_PASSWORD: local_test_only
+      POSTGRES_DB: isolation_test
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U isolation_test -d isolation_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  cassandra:
+    image: cassandra:5.0
+    environment:
+      CASSANDRA_CLUSTER_NAME: IsolationTest
+      CASSANDRA_NUM_TOKENS: 16
+      MAX_HEAP_SIZE: 768M
+      HEAP_NEWSIZE: 128M
+    volumes:
+      - cassandradata:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'describe keyspace system'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  mailpit:
+    image: axllent/mailpit:v1.33.0
+
+  userapi:
+    build:
+      context: .
+      dockerfile: src/ESEvents.Web/Dockerfile
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - dataprotectionkeys:/var/dpkeys
+    environment:
+      ConnectionStrings__Default: 'Host=postgresql;Database=isolation_test;Username=isolation_test;Password=local_test_only;Port=5432'
+      Email__Host: mailpit
+      Email__Port: "1025"
+      Cassandra__ContactPoints__0: cassandra
+      Cassandra__Port: "9042"
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      cassandra:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+volumes:
+  pgdata:
+  cassandradata:
+  dataprotectionkeys:

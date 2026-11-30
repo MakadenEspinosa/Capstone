@@ -61,11 +61,20 @@ public sealed class CompaniesController(ICompanyService companies) : ControllerB
     [HttpDelete("{companyId:guid}/members/{userId:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> RemoveMember(Guid companyId, Guid userId, CancellationToken ct)
+    public async Task<IActionResult> RemoveMember(
+        Guid companyId, Guid userId, RemoveCompanyMemberRequest request, CancellationToken ct)
     {
         if (!TryGetUserId(out var requesterId)) return Unauthorized();
-        var company = await companies.RemoveMemberAsync(companyId, userId, requesterId, ct);
+        var company = await companies.RemoveMemberAsync(companyId, userId, requesterId, request.Replacements, ct);
         return company is null ? NotFound() : NoContent();
+    }
+
+    [HttpGet("{companyId:guid}/members/{userId:guid}/removal-requirements")]
+    public async Task<ActionResult<IReadOnlyList<MemberRemovalRequirement>>> GetMemberRemovalRequirements(
+        Guid companyId, Guid userId, CancellationToken ct)
+    {
+        if (!TryGetUserId(out var requesterId)) return Unauthorized();
+        return Ok(await companies.GetMemberRemovalRequirementsAsync(companyId, userId, requesterId, ct));
     }
 
     [HttpPost("join")]
@@ -122,6 +131,24 @@ public sealed class CompaniesController(ICompanyService companies) : ControllerB
     {
         if (!TryGetUserId(out var userId)) return Unauthorized();
         await companies.RecoverOwnershipAsync(companyId, userId, request.UserId, ct);
+        return NoContent();
+    }
+
+    [HttpPost("recovery/events/{eventId:guid}")]
+    [Authorize(Policy = "Administrator")]
+    public async Task<IActionResult> RecoverLegacyEvent(Guid eventId, AssignLegacyRecordRequest request, CancellationToken ct)
+    {
+        if (!TryGetUserId(out var requesterId)) return Unauthorized();
+        await companies.RecoverLegacyEventAsync(eventId, request.CompanyId, requesterId, ct);
+        return NoContent();
+    }
+
+    [HttpPost("recovery/departments/{departmentId:guid}")]
+    [Authorize(Policy = "Administrator")]
+    public async Task<IActionResult> RecoverLegacyDepartment(Guid departmentId, AssignLegacyRecordRequest request, CancellationToken ct)
+    {
+        if (!TryGetUserId(out var requesterId)) return Unauthorized();
+        await companies.RecoverLegacyDepartmentAsync(departmentId, request.CompanyId, requesterId, ct);
         return NoContent();
     }
 

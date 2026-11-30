@@ -4,6 +4,7 @@
 @inject IEventService EventService
 @inject IDepartmentService DepartmentService
 @inject IUserService UserService
+@inject ESEvents.Application.Companies.ICompanyService CompanyService
 @inject IJSRuntime JavaScript
 @inject ILogger<Calendar> Logger
 
@@ -14,10 +15,10 @@
         <MudText Typo="Typo.body2" Class="status-line">Events for you, your event roles, and your departments</MudText>
     </div>
     <div class="calendar-actions">
-        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download" OnClick="BeginExport">
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download" OnClick="BeginExport" Disabled="@(!calendarReady)">
             Export
         </MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="BeginCreate">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="BeginCreate" Disabled="@(!calendarReady)">
             New event
         </MudButton>
     </div>
@@ -102,7 +103,7 @@
                     <MudSelect T="Guid?" Label="Add a user" @bind-Value="participantToAdd" Clearable="true" Class="field-gap">
                         @foreach (var user in availableParticipants)
                         {
-                            <MudSelectItem T="Guid?" Value="@((Guid?)user.Id)">@($"{user.FirstName} {user.LastName} ({user.Email})")</MudSelectItem>
+                            <MudSelectItem T="Guid?" Value="@((Guid?)user.UserId)">@($"{user.FirstName} {user.LastName}")</MudSelectItem>
                         }
                     </MudSelect>
                     <MudSelect T="EventRole" Label="Event role" @bind-Value="participantRole" Class="field-gap">
@@ -141,7 +142,7 @@
     private ElementReference calendarElement;
     private DotNetObjectReference<Calendar>? dotNetReference;
     private IReadOnlyList<DepartmentDto> departments = [];
-    private IReadOnlyList<UserDto> users = [];
+    private IReadOnlyList<ESEvents.Application.Companies.CompanyMemberDto> users = [];
     private CalendarEventDto? selectedEvent;
     private Guid userId;
     private Guid? editingId;
@@ -154,6 +155,8 @@
     private string endLocal = string.Empty;
     private bool allDay;
     private bool isAdministrator;
+    private bool calendarEnabled;
+    private bool calendarReady;
     private bool canManageSelected;
     private bool showEditor;
     private bool showExport;
@@ -163,8 +166,8 @@
     private string exportEnd = string.Empty;
     private string? message;
     private Severity messageSeverity = Severity.Info;
-    private IEnumerable<UserDto> availableParticipants => users.Where(u =>
-        selectedEvent is null || selectedEvent.Participants.All(p => p.UserId != u.Id));
+    private IEnumerable<ESEvents.Application.Companies.CompanyMemberDto> availableParticipants => users.Where(u =>
+        selectedEvent is null || selectedEvent.Participants.All(p => p.UserId != u.UserId));
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
@@ -175,20 +178,47 @@
         if (!Guid.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId))
             return;
 
-        isAdministrator = state.User.HasClaim("system_role", "Administrator");
+        var companies = await CompanyService.GetForUserAsync(userId);
+        if (companies.Count != 1)
+        {
+            message = "Join a company before using the calendar.";
+            messageSeverity = Severity.Warning;
+            return;
+        }
+
+        var company = companies[0];
+        isAdministrator = company.CurrentUserRole is "Administrator" or "Owner";
+        var companyDepartments = await DepartmentService.GetForCompanyAsync(company.Id, userId);
+        var departmentIds = companyDepartments.Select(department => department.Id).ToHashSet();
         departments = isAdministrator
-            ? await DepartmentService.GetAllAsync()
-            : await DepartmentService.GetForUserAsync(userId);
-        users = await UserService.GetAllAsync();
+            ? companyDepartments
+            : (await DepartmentService.GetForUserAsync(userId, userId)).Where(d => departmentIds.Contains(d.Id)).ToArray();
+        var members = await CompanyService.GetMembersAsync(company.Id, userId);
+        var currentUser = await UserService.GetAsync(userId, userId);
+        users = currentUser is null
+            ? members
+            : members.Append(new ESEvents.Application.Companies.CompanyMemberDto(userId, currentUser.FirstName, currentUser.LastName)).ToArray();
+        calendarEnabled = true;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || userId == Guid.Empty)
+        if (!calendarEnabled || dotNetReference is not null)
             return;
 
         dotNetReference = DotNetObjectReference.Create(this);
-        await JavaScript.InvokeVoidAsync("eseventsCalendar.init", calendarElement, dotNetReference);
+        try
+        {
+            await JavaScript.InvokeVoidAsync("eseventsCalendar.init", calendarElement, dotNetReference);
+            calendarReady = true;
+        }
+        catch (JSException exception)
+        {
+            Logger.LogError(exception, "Could not initialize the calendar.");
+            message = "Could not load the calendar. Please reload the page and try again.";
+            messageSeverity = Severity.Error;
+        }
+        StateHasChanged();
     }
 
     [JSInvokable]
@@ -385,8 +415,8 @@
 
     private string ParticipantName(Guid id)
     {
-        var user = users.FirstOrDefault(u => u.Id == id);
-        return user is null ? "Unavailable account" : $"{user.FirstName} {user.LastName} ({user.Email})";
+        var user = users.FirstOrDefault(u => u.UserId == id);
+        return user is null ? "Unavailable account" : $"{user.FirstName} {user.LastName}";
     }
 
     private async Task AddParticipantAsync()

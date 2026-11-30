@@ -127,13 +127,22 @@
     public void ShowTypingIndicator(string userId)
     {
         ShowTypingIndicatorFlag = true;
-        typingReset?.Cancel();
+        CancelTypingReset();
         var reset = new CancellationTokenSource();
         typingReset = reset;
         _ = HideTypingIndicatorAsync(reset);
     }
 
     private CancellationTokenSource? typingReset;
+
+    private void CancelTypingReset()
+    {
+        var reset = typingReset;
+        typingReset = null;
+        if (reset is null) return;
+        reset.Cancel();
+        reset.Dispose();
+    }
 
     private async Task HideTypingIndicatorAsync(CancellationTokenSource reset)
     {
@@ -144,15 +153,16 @@
             {
                 if (!ReferenceEquals(typingReset, reset)) return;
                 typingReset = null;
+                reset.Dispose();
                 ShowTypingIndicatorFlag = false;
                 StateHasChanged();
             });
         }
-        catch (OperationCanceledException) when (reset.IsCancellationRequested) { }
-        finally { reset.Dispose(); }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
     }
 
-    public void Dispose() => typingReset?.Cancel();
+    public void Dispose() => CancelTypingReset();
 
     private string GetMessageContainerClass(ChatMessageDto message)
     {

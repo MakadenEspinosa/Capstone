@@ -6,8 +6,9 @@ namespace ESEvents.Infrastructure.Persistence;
 
 internal sealed class DepartmentRepository(AppDbContext db) : IDepartmentRepository
 {
-    public async Task<IReadOnlyList<Department>> GetAllAsync(CancellationToken ct = default) =>
-        await db.Departments.Include(d => d.Members).OrderBy(d => d.Name).ToListAsync(ct);
+    public async Task<IReadOnlyList<Department>> GetForCompanyAsync(Guid companyId, CancellationToken ct = default) =>
+        await db.Departments.Include(d => d.Members).Where(d => d.CompanyId == companyId)
+            .OrderBy(d => d.Name).ToListAsync(ct);
 
     public async Task<IReadOnlyList<Department>> GetForUserAsync(Guid userId, CancellationToken ct = default) =>
         await db.Departments
@@ -22,8 +23,11 @@ internal sealed class DepartmentRepository(AppDbContext db) : IDepartmentReposit
     public Task<Department?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
         db.Departments.Include(d => d.Members).FirstOrDefaultAsync(d => d.Id == id, ct);
 
-    public Task<bool> NameExistsAsync(string normalizedName, Guid? excludeId, CancellationToken ct = default) =>
-        db.Departments.AnyAsync(d => d.NormalizedName == normalizedName && d.Id != excludeId, ct);
+    public Task<Department?> GetUnassignedAsync(Guid id, CancellationToken ct = default) =>
+        db.Departments.Include(d => d.Members).FirstOrDefaultAsync(d => d.Id == id && d.CompanyId == null, ct);
+
+    public Task<bool> NameExistsAsync(Guid companyId, string normalizedName, Guid? excludeId, CancellationToken ct = default) =>
+        db.Departments.AnyAsync(d => d.CompanyId == companyId && d.NormalizedName == normalizedName && d.Id != excludeId, ct);
 
     public async Task AddAsync(Department department, CancellationToken ct = default) =>
         await db.Departments.AddAsync(department, ct);

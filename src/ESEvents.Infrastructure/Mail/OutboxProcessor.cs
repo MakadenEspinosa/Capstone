@@ -1,5 +1,7 @@
 using ESEvents.Application.Abstractions;
 using ESEvents.Domain.Notifications;
+using ESEvents.Domain.Companies;
+using ESEvents.Domain.Users;
 using ESEvents.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,6 +68,28 @@ internal sealed class OutboxProcessor(
 
         foreach (var message in batch)
         {
+            if (message.CompanyId is not { } companyId || message.RecipientUserId is not { } recipientId)
+            {
+                message.Cancel("Canceled: legacy notification has no company or recipient account.", DateTime.UtcNow);
+                logger.LogWarning("Canceled unscoped notification {MessageId}.", message.Id);
+                continue;
+            }
+
+            var membership = await db.Set<CompanyMember>().FromSql($"""
+                SELECT * FROM company_members
+                WHERE "CompanyId" = {companyId} AND "UserId" = {recipientId}
+                FOR UPDATE
+                """).ToListAsync(ct);
+            var activeRecipient = membership.Count != 0 && await db.Users.AnyAsync(user =>
+                user.Id == recipientId && user.Status == UserStatus.Active &&
+                user.NormalizedEmail == message.RecipientEmail.ToUpperInvariant(), ct);
+            if (!activeRecipient)
+            {
+                message.Cancel("Canceled: recipient is no longer an active member of the event company.", DateTime.UtcNow);
+                logger.LogWarning("Canceled notification {MessageId} because its recipient is no longer eligible.", message.Id);
+                continue;
+            }
+
             try
             {
                 await sender.SendAsync(message.RecipientEmail, message.Subject, message.Body, ct);

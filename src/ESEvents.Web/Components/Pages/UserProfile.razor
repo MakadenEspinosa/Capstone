@@ -55,12 +55,13 @@ else
         if (!Guid.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId))
             return;
 
-        profile = await Users.GetAsync(userId);
+        profile = await Users.GetAsync(userId, userId);
         if (profile is null)
             return;
 
-        departments = await DepartmentService.GetForUserAsync(userId);
         var companies = await CompanyService.GetForUserAsync(userId);
+        if (companies.Count == 1)
+            departments = await DepartmentService.GetForUserAsync(userId, userId);
         companyLabel = companies.Count switch
         {
             0 => "Unassigned",
@@ -78,7 +79,7 @@ else
     {
         try
         {
-            profile = await Users.UpdateAsync(userId, new UpdateUserRequest(firstName, lastName, phoneNumber, bio));
+            profile = await Users.UpdateAsync(userId, userId, new UpdateUserRequest(firstName, lastName, phoneNumber, bio));
             message = "Profile saved.";
             messageSeverity = Severity.Success;
         }
@@ -96,7 +97,7 @@ else
 
         try
         {
-            await Users.DeleteAsync(userId);
+            await Users.DeleteAsync(userId, userId);
             Navigation.NavigateTo("/ui/login", forceLoad: true);
         }
         catch (Exception exception)

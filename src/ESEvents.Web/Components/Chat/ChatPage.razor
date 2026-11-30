@@ -185,8 +185,12 @@
             }
 
             availableCompanies = (await CompanyService.GetForUserAsync(currentUserId)).ToList();
-            if (availableCompanies.Count == 0)
+            if (availableCompanies.Count != 1)
+            {
+                if (availableCompanies.Count > 1)
+                    Snackbar.Add("Your account is assigned to multiple companies. A platform administrator must resolve that before chat can be used.", Severity.Error);
                 return;
+            }
 
             companyId = availableCompanies[0].Id;
             companyMembers = (await ChatService.GetCompanyMembersAsync(companyId, currentUserId)).ToList();
@@ -268,7 +272,7 @@
                 pageSize: 50,
                 pageToken: messagePageToken);
             
-            messages = response.Messages.ToList();
+            messages = SortChronologically(response.Messages);
             messagePageToken = response.NextPageToken;
             StateHasChanged();
         }
@@ -301,7 +305,7 @@
                 pageSize: 50,
                 pageToken: messagePageToken);
             
-            messages.AddRange(response.Messages);
+            messages = SortChronologically(response.Messages.Concat(messages));
             messagePageToken = response.NextPageToken;
             StateHasChanged();
         }
@@ -342,7 +346,23 @@
         }
     }
 
-    private void HandleMessageReceived(ChatMessageDto message)
+    // Registry callbacks run on the sender's circuit thread; marshal onto this circuit's dispatcher.
+    private void RunOnCircuit(Action action) => _ = InvokeAsync(() =>
+    {
+        try
+        {
+            action();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error applying realtime chat update");
+        }
+    });
+
+    private void HandleMessageReceived(ChatMessageDto message) => RunOnCircuit(() => ApplyMessageReceived(message));
+
+    private void ApplyMessageReceived(ChatMessageDto message)
     {
         if (message.CompanyId != companyId)
             return;
@@ -352,7 +372,10 @@
              message.ReceiverId == selectedConversation.OtherUserId))
         {
             if (messages.All(existing => existing.Id != message.Id))
+            {
                 messages.Add(message);
+                messages = SortChronologically(messages);
+            }
         }
 
         var conversation = conversations.FirstOrDefault(item => item.OtherUserId ==
@@ -382,56 +405,49 @@
             conversation.LastMessageTimestamp = message.CreatedAtUtc;
             if (message.ReceiverId == currentUserId && selectedConversation?.OtherUserId != conversation.OtherUserId)
                 conversation.UnreadCount++;
+            conversations = conversations.OrderByDescending(item => item.LastMessageTimestamp).ToList();
         }
-        _ = InvokeAsync(StateHasChanged);
     }
 
-    private void HandleUserOnline(string userId)
+    private void HandleUserOnline(string userId) => RunOnCircuit(() => SetOnline(userId, true));
+
+    private void HandleUserOffline(string userId) => RunOnCircuit(() => SetOnline(userId, false));
+
+    private void SetOnline(string userId, bool online)
     {
         var conversation = conversations.FirstOrDefault(c => c.OtherUserId.ToString() == userId);
         if (conversation != null)
-        {
-            conversation.IsOnline = true;
-            _ = InvokeAsync(StateHasChanged);
-        }
+            conversation.IsOnline = online;
     }
 
-    private void HandleUserOffline(string userId)
+    private void HandleUserTyping(string userId) => RunOnCircuit(() =>
     {
-        var conversation = conversations.FirstOrDefault(c => c.OtherUserId.ToString() == userId);
-        if (conversation != null)
-        {
-            conversation.IsOnline = false;
-            _ = InvokeAsync(StateHasChanged);
-        }
-    }
+        if (selectedConversation?.OtherUserId.ToString() == userId)
+            chatWindowComponent?.ShowTypingIndicator(userId);
+    });
 
-    private void HandleUserTyping(string userId)
+    private void HandleMessagesRead(string readerId) => RunOnCircuit(() =>
     {
-        if (chatWindowComponent != null)
-        {
-            _ = InvokeAsync(() => chatWindowComponent.ShowTypingIndicator(userId));
-        }
-    }
+        if (!Guid.TryParse(readerId, out var userId)) return;
+        foreach (var message in messages.Where(message =>
+                     message.SenderId == currentUserId && message.ReceiverId == userId))
+            message.IsRead = true;
+    });
 
-    private void HandleMessagesRead(string readerId)
-    {
-        if (Guid.TryParse(readerId, out var userId))
-        {
-            foreach (var message in messages.Where(message =>
-                         message.SenderId == currentUserId && message.ReceiverId == userId))
-                message.IsRead = true;
-            _ = InvokeAsync(StateHasChanged);
-        }
-    }
+    private static List<ChatMessageDto> SortChronologically(IEnumerable<ChatMessageDto> source) =>
+        source.DistinctBy(message => message.Id)
+            .OrderBy(message => message.CreatedAtUtc)
+            .ThenBy(message => message.Id)
+            .ToList();
 
     private Task BroadcastTypingAsync() =>
         selectedConversation is null
             ? Task.CompletedTask
             : SignalRService.BroadcastTypingAsync(companyId, selectedConversation.OtherUserId);
 
-    private void HandleConnectionStateChanged(bool connected)
+    private void HandleConnectionStateChanged(bool connected) => RunOnCircuit(() =>
     {
+        if (isConnected == connected) return;
         isConnected = connected;
         if (!connected)
         {
@@ -441,8 +457,7 @@
         {
             Snackbar.Add("Reconnected", Severity.Success);
         }
-        _ = InvokeAsync(StateHasChanged);
-    }
+    });
 
     private Task OpenNewConversationDialogAsync()
     {

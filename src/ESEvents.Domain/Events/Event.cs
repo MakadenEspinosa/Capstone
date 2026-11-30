@@ -72,6 +72,14 @@ public sealed class Event : Entity
         Touch();
     }
 
+    public void AssignCompany(Guid companyId)
+    {
+        if (companyId == Guid.Empty) throw new DomainException("Company id cannot be empty.");
+        if (CompanyId is not null) throw new DomainConflictException("The event is already assigned to a company.");
+        CompanyId = companyId;
+        Touch();
+    }
+
     public void AddParticipant(Guid userId, EventRole role = EventRole.Member)
     {
         if (userId == Guid.Empty) throw new DomainException("A user is required.");

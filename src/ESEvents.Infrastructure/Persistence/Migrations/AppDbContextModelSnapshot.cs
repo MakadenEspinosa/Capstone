@@ -168,9 +168,7 @@ namespace ESEvents.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CompanyId");
-
-                    b.HasIndex("NormalizedName")
+                    b.HasIndex("CompanyId", "NormalizedName")
                         .IsUnique();
 
                     b.ToTable("departments", (string)null);
@@ -274,6 +272,9 @@ namespace ESEvents.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("CompanyId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -291,6 +292,9 @@ namespace ESEvents.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)");
+
+                    b.Property<Guid?>("RecipientUserId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime?>("SentAtUtc")
                         .HasColumnType("timestamp with time zone");

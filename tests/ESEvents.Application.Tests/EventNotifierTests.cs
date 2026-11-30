@@ -15,7 +15,7 @@ public class EventNotifierTests
 
     private static Event NewEvent(Guid organizerId, string? description = null, params Guid[] members)
     {
-        var @event = Event.Create("Roadmap review", Start, Start.AddHours(1), false, organizerId, null, description);
+        var @event = Event.Create("Roadmap review", Start, Start.AddHours(1), false, organizerId, null, description, Guid.NewGuid());
         foreach (var member in members) @event.AddParticipant(member);
         return @event;
     }
@@ -150,7 +150,7 @@ public class EventNotifierTests
     {
         var actor = _users.Add("Ann", "Lead", "ann@example.com");
         var bob = _users.Add("Bob", "Dev", "bob@example.com");
-        var @event = Event.Create("Hi\r\nBcc: evil@example.com", Start, Start.AddHours(1), false, actor.Id);
+        var @event = Event.Create("Hi\r\nBcc: evil@example.com", Start, Start.AddHours(1), false, actor.Id, companyId: Guid.NewGuid());
         @event.AddParticipant(bob.Id);
 
         await _notifier.NotifyInvitedAsync(@event, actor.Id, [bob.Id]);

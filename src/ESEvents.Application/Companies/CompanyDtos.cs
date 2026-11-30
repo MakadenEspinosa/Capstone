@@ -23,3 +23,16 @@ public sealed record CompanyMemberDto(Guid UserId, string FirstName, string Last
 
 /// <summary>Request to create a company.</summary>
 public sealed record CreateCompanyRequest(string Name);
+
+/// <summary>Organizer choice for a sole-organizer event during member removal.</summary>
+public sealed record EventOrganizerReplacement(Guid EventId, Guid UserId);
+
+/// <summary>Event requiring a replacement organizer before a member can be removed.</summary>
+public sealed record MemberRemovalRequirement(
+    Guid EventId, string Title, DateTimeOffset Start, IReadOnlyList<CompanyMemberDto> EligibleOrganizers);
+
+/// <summary>Replacement organizers selected while removing a company member.</summary>
+public sealed record RemoveCompanyMemberRequest(IReadOnlyList<EventOrganizerReplacement> Replacements);
+
+/// <summary>Request to assign a legacy record to a company.</summary>
+public sealed record AssignLegacyRecordRequest(Guid CompanyId);

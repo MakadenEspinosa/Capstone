@@ -23,7 +23,7 @@ public sealed class EventNotifier(IOutboxRepository outbox, IUserRepository user
             .Append(Describe(@event))
             .ToString();
 
-        await QueueAsync(recipientUserIds, actorUserId, $"You're invited: {@event.Title}", body, ct);
+        await QueueAsync(@event, recipientUserIds, actorUserId, $"You're invited: {@event.Title}", body, ct);
     }
 
     public async Task NotifyUpdatedAsync(Event @event, EventSnapshot before, Guid actorUserId, CancellationToken ct = default)
@@ -41,6 +41,7 @@ public sealed class EventNotifier(IOutboxRepository outbox, IUserRepository user
         body.AppendLine().Append(Describe(@event));
 
         await QueueAsync(
+            @event,
             @event.Participants.Select(p => p.UserId).ToArray(),
             actorUserId,
             $"Event updated: {@event.Title}",
@@ -58,6 +59,7 @@ public sealed class EventNotifier(IOutboxRepository outbox, IUserRepository user
             .ToString();
 
         await QueueAsync(
+            @event,
             @event.Participants.Select(p => p.UserId).ToArray(),
             actorUserId,
             $"Event cancelled: {@event.Title}",
@@ -66,6 +68,7 @@ public sealed class EventNotifier(IOutboxRepository outbox, IUserRepository user
     }
 
     private async Task QueueAsync(
+        Event @event,
         IReadOnlyCollection<Guid> recipientUserIds,
         Guid actorUserId,
         string subject,
@@ -74,9 +77,11 @@ public sealed class EventNotifier(IOutboxRepository outbox, IUserRepository user
     {
         var ids = recipientUserIds.Where(id => id != actorUserId).Distinct().ToArray();
         if (ids.Length == 0) return;
+        if (@event.CompanyId is not { } companyId)
+            throw new InvalidOperationException("Notifications require an event company.");
 
         foreach (var recipient in (await users.GetByIdsAsync(ids, ct)).Where(u => u.IsActive))
-            await outbox.AddAsync(OutboxMessage.Create(recipient.Email.Value, subject, body), ct);
+            await outbox.AddAsync(OutboxMessage.Create(recipient.Email.Value, subject, body, companyId, recipient.Id), ct);
     }
 
     private async Task<string> ActorNameAsync(Guid actorUserId, CancellationToken ct)
