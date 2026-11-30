@@ -1,38 +1,114 @@
 @inherits LayoutComponentBase
 
-<MudThemeProvider DefaultScrollbar="true" />
+<MudThemeProvider Theme="@theme" DefaultScrollbar="true" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
-<MudLayout>
-    <MudAppBar Elevation="1">
-        <MudText Typo="Typo.h6">E-S Events</MudText>
-        <MudSpacer />
+
+<div class="workspace-shell">
+    <aside id="workspace-navigation" class="workspace-sidebar @(navigationOpen ? "is-open" : "")" aria-label="Main navigation">
+        <a class="brand" href="/ui/user" aria-label="E-S Events home" @onclick="CloseNavigation">
+            <img src="@Assets["images/es-events-logo.svg"]" alt="E-S Events" />
+            <span class="brand-caption">YOUR WORKSPACE</span>
+        </a>
+
         <AuthorizeView Context="authContext">
             <Authorized>
-                <MudButton Href="/ui/user" Color="Color.Inherit">My profile</MudButton>
-                <MudButton Href="/ui/company" Color="Color.Inherit">Company</MudButton>
-                <MudButton Href="/ui/calendar" Color="Color.Inherit">Calendar</MudButton>
-                <MudButton Href="/chat" Color="Color.Inherit">
-                    <MudIcon Icon="@Icons.Material.Filled.Chat" Class="mr-2" />
-                    Chat
-                </MudButton>
-                <MudButton Href="/ui/users" Color="Color.Inherit">Users</MudButton>
-                <MudButton Href="/ui/departments" Color="Color.Inherit">Departments</MudButton>
-                <form action="/ui/auth/logout" method="post" class="inline-form">
-                    <AntiforgeryToken />
-                    <MudButton ButtonType="ButtonType.Submit" Color="Color.Inherit">Sign out</MudButton>
-                </form>
+                <div class="nav-section-label">WORKSPACE</div>
+                <nav class="workspace-nav" aria-label="Workspace">
+                    <NavLink href="/ui/calendar" class="workspace-link" @onclick="CloseNavigation">
+                        <MudIcon Icon="@Icons.Material.Outlined.CalendarMonth" /><span>Calendar</span>
+                    </NavLink>
+                    <NavLink href="/chat" class="workspace-link" @onclick="CloseNavigation">
+                        <MudIcon Icon="@Icons.Material.Outlined.ChatBubbleOutline" /><span>Chat</span>
+                    </NavLink>
+                    <NavLink href="/ui/company" class="workspace-link" @onclick="CloseNavigation">
+                        <MudIcon Icon="@Icons.Material.Outlined.Business" /><span>Company</span>
+                    </NavLink>
+                    <NavLink href="/ui/departments" class="workspace-link" @onclick="CloseNavigation">
+                        <MudIcon Icon="@Icons.Material.Outlined.AccountTree" /><span>Departments</span>
+                    </NavLink>
+                    <NavLink href="/ui/users" class="workspace-link" @onclick="CloseNavigation">
+                        <MudIcon Icon="@Icons.Material.Outlined.PeopleOutline" /><span>Users</span>
+                    </NavLink>
+                </nav>
+                <div class="nav-section-label nav-account-label">ACCOUNT</div>
+                <nav class="workspace-nav" aria-label="Account">
+                    <NavLink href="/ui/user" class="workspace-link" @onclick="CloseNavigation">
+                        <MudIcon Icon="@Icons.Material.Outlined.PersonOutline" /><span>My profile</span>
+                    </NavLink>
+                </nav>
+                <div class="sidebar-footer">
+                    <form action="/ui/auth/logout" method="post">
+                        <AntiforgeryToken />
+                        <button class="workspace-link sign-out" type="submit">
+                            <MudIcon Icon="@Icons.Material.Outlined.Logout" /><span>Sign out</span>
+                        </button>
+                    </form>
+                </div>
             </Authorized>
             <NotAuthorized>
-                <MudButton Href="/ui/login" Color="Color.Inherit">Sign in</MudButton>
-                <MudButton Href="/ui/register" Color="Color.Inherit">Register</MudButton>
+                <div class="nav-section-label">GET STARTED</div>
+                <nav class="workspace-nav" aria-label="Account access">
+                    <NavLink href="/ui/login" class="workspace-link" @onclick="CloseNavigation">
+                        <MudIcon Icon="@Icons.Material.Outlined.Login" /><span>Sign in</span>
+                    </NavLink>
+                    <NavLink href="/ui/register" class="workspace-link" @onclick="CloseNavigation">
+                        <MudIcon Icon="@Icons.Material.Outlined.PersonAdd" /><span>Create account</span>
+                    </NavLink>
+                </nav>
+                <div class="sidebar-footer sidebar-note">Plan together. Stay connected.</div>
             </NotAuthorized>
         </AuthorizeView>
-    </MudAppBar>
-    <MudMainContent>
-        <MudContainer MaxWidth="MaxWidth.Large" Class="main-content">
+    </aside>
+
+    @if (navigationOpen)
+    {
+        <button class="sidebar-backdrop" aria-label="Close navigation" @onclick="CloseNavigation"></button>
+    }
+
+    <div class="workspace-main">
+        <header class="workspace-topbar">
+            <button type="button" class="mobile-menu" aria-label="Toggle navigation" aria-controls="workspace-navigation"
+                    aria-expanded="@(navigationOpen ? "true" : "false")" @onclick="ToggleNavigation">
+                <MudIcon Icon="@Icons.Material.Filled.Menu" />
+            </button>
+            <div class="topbar-title"><span> E-S EVENTS </span><span class="topbar-separator">/</span> Workspace</div>
+            <AuthorizeView Context="headerAuth">
+                <Authorized>
+                    <a class="topbar-account" href="/ui/user" aria-label="My profile">
+                        <span class="account-avatar"><MudIcon Icon="@Icons.Material.Outlined.Person" /></span>
+                        <span>My profile</span>
+                    </a>
+                </Authorized>
+                <NotAuthorized>
+                    <span class="topbar-subtitle">A better way to work together</span>
+                </NotAuthorized>
+            </AuthorizeView>
+        </header>
+        <main class="main-content" id="main-content">
             @Body
-        </MudContainer>
-    </MudMainContent>
-</MudLayout>
+        </main>
+    </div>
+</div>
+
+@code {
+    private bool navigationOpen;
+
+    private readonly MudTheme theme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#333333",
+            PrimaryContrastText = "#ffffff",
+            Secondary = "#c5a900",
+            Background = "#f3f4f3",
+            Surface = "#ffffff",
+            TextPrimary = "#25292d",
+            TextSecondary = "#687078"
+        }
+    };
+
+    private void ToggleNavigation() => navigationOpen = !navigationOpen;
+    private void CloseNavigation() => navigationOpen = false;
+}

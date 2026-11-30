@@ -4,8 +4,10 @@
 @inject NavigationManager Navigation
 
 <PageTitle>Register | E-S Events</PageTitle>
-<MudPaper Class="page-panel" Elevation="1">
+<MudPaper Class="page-panel auth-panel" Elevation="1">
+    <div class="page-eyebrow">GET STARTED</div>
     <MudText Typo="Typo.h4" GutterBottom="true">Create account</MudText>
+    <MudText Typo="Typo.body2" Class="page-description">Join your team and bring your plans together.</MudText>
     @if (!string.IsNullOrWhiteSpace(errorMessage))
     {
         <MudAlert Severity="Severity.Error" Class="form-alert">@errorMessage</MudAlert>

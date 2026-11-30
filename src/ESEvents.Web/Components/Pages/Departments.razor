@@ -6,7 +6,13 @@
 @inject IJSRuntime JavaScript
 
 <PageTitle>Departments | E-S Events</PageTitle>
-<MudText Typo="Typo.h4" GutterBottom="true">Departments</MudText>
+<div class="page-heading">
+    <div>
+        <div class="page-eyebrow">WORKSPACE</div>
+        <MudText Typo="Typo.h4" GutterBottom="true">Departments</MudText>
+        <MudText Typo="Typo.body2" Class="page-description">Organize your people and keep teams connected.</MudText>
+    </div>
+</div>
 <MudText Typo="Typo.body2" Class="status-line">@departments.Count departments</MudText>
 @if (!string.IsNullOrWhiteSpace(message))
 {

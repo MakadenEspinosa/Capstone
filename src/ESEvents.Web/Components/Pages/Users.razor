@@ -5,7 +5,13 @@
 @inject ESEvents.Application.Companies.ICompanyService CompanyService
 
 <PageTitle>Users | E-S Events</PageTitle>
-<MudText Typo="Typo.h4" GutterBottom="true">Users</MudText>
+<div class="page-heading">
+    <div>
+        <div class="page-eyebrow">WORKSPACE</div>
+        <MudText Typo="Typo.h4" GutterBottom="true">Users</MudText>
+        <MudText Typo="Typo.body2" Class="page-description">Find and manage people in your company.</MudText>
+    </div>
+</div>
 <MudTextField T="string"
               Label="Search users"
               Placeholder="Email or name"

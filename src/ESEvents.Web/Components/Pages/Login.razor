@@ -3,8 +3,10 @@
 @attribute [AllowAnonymous]
 
 <PageTitle>Sign in | E-S Events</PageTitle>
-<MudPaper Class="page-panel" Elevation="1">
+<MudPaper Class="page-panel auth-panel" Elevation="1">
+    <div class="page-eyebrow">WELCOME BACK</div>
     <MudText Typo="Typo.h4" GutterBottom="true">Sign in</MudText>
+    <MudText Typo="Typo.body2" Class="page-description">Your events and teams are waiting for you.</MudText>
     @if (Registered)
     {
         <MudAlert Severity="Severity.Success" Class="form-alert">Account created. You can sign in now.</MudAlert>

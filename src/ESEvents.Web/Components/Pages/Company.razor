@@ -7,7 +7,13 @@
 @inject IJSRuntime JavaScript
 
 <PageTitle>Company | E-S Events</PageTitle>
-<MudText Typo="Typo.h4" GutterBottom="true">Company</MudText>
+<div class="page-heading">
+    <div>
+        <div class="page-eyebrow">WORKSPACE</div>
+        <MudText Typo="Typo.h4" GutterBottom="true">Company</MudText>
+        <MudText Typo="Typo.body2" Class="page-description">Manage your company, its people, and access.</MudText>
+    </div>
+</div>
 <MudAlert Severity="Severity.Warning" Class="form-alert">
     Company isolation code is implemented but this deployment has not yet been
     verified. Do not use separate companies' confidential data until the updated

@@ -16,7 +16,14 @@
 
 <PageTitle>Chat - ESEvents</PageTitle>
 
-<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-4">
+<div class="page-heading">
+    <div>
+        <div class="page-eyebrow">WORKSPACE</div>
+        <MudText Typo="Typo.h4" GutterBottom="true">Chat</MudText>
+        <MudText Typo="Typo.body2" Class="page-description">Connect with people in your company.</MudText>
+    </div>
+</div>
+<MudContainer MaxWidth="MaxWidth.False" Class="chat-workspace">
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
         @if (availableCompanies.Count > 1)
         {

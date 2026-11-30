@@ -7,7 +7,13 @@
 @inject NavigationManager Navigation
 
 <PageTitle>My profile | E-S Events</PageTitle>
-<MudText Typo="Typo.h4" GutterBottom="true">My profile</MudText>
+<div class="page-heading">
+    <div>
+        <div class="page-eyebrow">ACCOUNT</div>
+        <MudText Typo="Typo.h4" GutterBottom="true">My profile</MudText>
+        <MudText Typo="Typo.body2" Class="page-description">Manage your personal information and workspace details.</MudText>
+    </div>
+</div>
 @if (profile is null)
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
@@ -15,6 +21,13 @@
 else
 {
     <MudPaper Class="page-panel profile-panel" Elevation="1">
+        <div class="panel-heading">
+            <div class="panel-icon"><MudIcon Icon="@Icons.Material.Outlined.PersonOutline" /></div>
+            <div>
+                <MudText Typo="Typo.h6">@profile.FirstName @profile.LastName</MudText>
+                <MudText Typo="Typo.body2" Class="page-description">Your account details</MudText>
+            </div>
+        </div>
         <MudText Typo="Typo.subtitle1">@profile.Email</MudText>
         <MudText Typo="Typo.body2" Class="status-line">@profile.SystemRole · @profile.Status</MudText>
         <MudText Typo="Typo.body2" Class="status-line">Company: @companyLabel</MudText>
@@ -25,6 +38,8 @@ else
         {
             <MudAlert Severity="@messageSeverity" Class="form-alert">@message</MudAlert>
         }
+        <MudDivider Class="panel-divider" />
+        <MudText Typo="Typo.subtitle1">Personal information</MudText>
         <MudTextField T="string" Label="First name" @bind-Value="firstName" Required="true" Class="field-gap" />
         <MudTextField T="string" Label="Last name" @bind-Value="lastName" Required="true" Class="field-gap" />
         <MudTextField T="string" Label="Phone number" @bind-Value="phoneNumber" Class="field-gap" />
