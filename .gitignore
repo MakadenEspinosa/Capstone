@@ -5,6 +5,8 @@
 
 # dotenv files
 .env
+.env.production
+.env.production.example
 node_modules/
 
 # User-specific files

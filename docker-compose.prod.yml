@@ -1,0 +1,119 @@
+services:
+  postgresql:
+    image: postgres:17
+    networks:
+      - production
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env.production}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env.production}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  cassandra:
+    image: cassandra:5.0
+    networks:
+      - production
+    environment:
+      CASSANDRA_CLUSTER_NAME: "ESEvents"
+      CASSANDRA_NUM_TOKENS: 256
+      CASSANDRA_LISTEN_ADDRESS: cassandra
+      CASSANDRA_RPC_ADDRESS: 0.0.0.0
+      CASSANDRA_SEEDS: cassandra
+      CASSANDRA_ENDPOINT_SNITCH: SimpleSnitch
+      MAX_HEAP_SIZE: 1G
+      HEAP_NEWSIZE: 256M
+    volumes:
+      - cassandra_data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD", "cqlsh", "-e", "describe keyspace system"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+  userapi:
+    build:
+      context: .
+      dockerfile: src/ESEvents.Web/Dockerfile
+    networks:
+      - production
+    expose:
+      - "8080"
+    volumes:
+      - dataprotectionkeys:/var/dpkeys
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      AllowedHosts: "esevents.net;www.esevents.net"
+      ConnectionStrings__Default: "Host=postgresql;Database=${POSTGRES_DB:?Set POSTGRES_DB in .env.production};Username=${POSTGRES_USER:?Set POSTGRES_USER in .env.production};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production};Port=5432"
+      Email__Host: ${SES_SMTP_HOST:?Set SES_SMTP_HOST in .env.production}
+      Email__Port: "587"
+      Email__UseSsl: "true"
+      Email__Username: ${SES_SMTP_USERNAME:?Set SES_SMTP_USERNAME in .env.production}
+      Email__Password: ${SES_SMTP_PASSWORD:?Set SES_SMTP_PASSWORD in .env.production}
+      Email__FromAddress: no-reply@esevents.net
+      Email__FromName: E-S Events
+      Cassandra__ContactPoints__0: cassandra
+      Cassandra__Port: "9042"
+      ForwardedHeaders__KnownProxies__0: 172.30.0.10
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      cassandra:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.28-alpine
+    networks:
+      production:
+        ipv4_address: 172.30.0.10
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/production.conf:/etc/nginx/conf.d/default.conf:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot_webroot:/var/www/certbot:ro
+    depends_on:
+      - userapi
+    restart: unless-stopped
+
+  certbot:
+    image: certbot/certbot:latest
+    profiles:
+      - certbot
+    networks:
+      - production
+    ports:
+      - "80:80"
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot_webroot:/var/www/certbot
+
+volumes:
+  postgres_data:
+    name: ese-events-prod-postgres
+  cassandra_data:
+    name: ese-events-prod-cassandra
+  dataprotectionkeys:
+    name: ese-events-prod-dataprotection
+  letsencrypt:
+    name: ese-events-prod-letsencrypt
+  certbot_webroot:
+    name: ese-events-prod-certbot-webroot
+
+networks:
+  production:
+    name: ese-events-production
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
