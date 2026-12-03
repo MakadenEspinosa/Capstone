@@ -1,5 +1,15 @@
 window.eseventsCalendar = (() => {
     let calendar;
+    const defaultEventColor = "#52616B";
+    const colorOverrideKey = (userId, eventId) => `esevents-event-color:${userId}:${eventId}`;
+    const isHexColor = color => /^#[0-9a-f]{6}$/i.test(color ?? "");
+    const readableTextColor = color => {
+        const channels = color.slice(1).match(/.{2}/g).map(channel => parseInt(channel, 16) / 255);
+        const luminance = channels
+            .map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+            .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+        return luminance > 0.179 ? "#000000" : "#FFFFFF";
+    };
 
     async function persistMovedEvent(info, dotNetReference) {
         const allDayEnd = new Date(info.event.start);
@@ -24,7 +34,7 @@ window.eseventsCalendar = (() => {
     }
 
     return {
-        init(element, dotNetReference) {
+        init(element, dotNetReference, userId) {
             calendar = new FullCalendar.Calendar(element, {
                 initialView: "dayGridMonth",
                 timeZone: "local",
@@ -44,20 +54,31 @@ window.eseventsCalendar = (() => {
                             "LoadEvents",
                             fetchInfo.startStr,
                             fetchInfo.endStr);
-                        successCallback(events.map(event => ({
-                            id: event.id,
-                            title: event.title,
-                            start: event.start,
-                            end: event.end,
-                            allDay: event.allDay,
-                            editable: event.canManage,
-                            extendedProps: {
-                                description: event.description,
-                                canManage: event.canManage,
-                                departmentId: event.departmentId,
-                                currentUserRole: event.currentUserRole
-                            }
-                        })));
+                        successCallback(events.map(event => {
+                            const override = window.localStorage.getItem(colorOverrideKey(userId, event.id));
+                            const eventColor = isHexColor(override)
+                                ? override
+                                : isHexColor(event.departmentColor) ? event.departmentColor : defaultEventColor;
+                            return {
+                                id: event.id,
+                                title: event.title,
+                                start: event.start,
+                                end: event.end,
+                                allDay: event.allDay,
+                                editable: event.canManage,
+                                backgroundColor: eventColor,
+                                borderColor: eventColor,
+                                textColor: readableTextColor(eventColor),
+                                extendedProps: {
+                                    description: event.description,
+                                    canManage: event.canManage,
+                                    departmentId: event.departmentId,
+                                    departmentName: event.departmentName,
+                                    departmentColor: event.departmentColor,
+                                    currentUserRole: event.currentUserRole
+                                }
+                            };
+                        }));
                     } catch (error) {
                         failureCallback(error);
                     }
@@ -78,6 +99,9 @@ window.eseventsCalendar = (() => {
                 eventDidMount: info => {
                     const description = info.event.extendedProps.description;
                     info.el.title = description ? `${info.event.title}\n${description}` : info.event.title;
+                    const departmentName = info.event.extendedProps.departmentName;
+                    if (departmentName)
+                        info.el.setAttribute("aria-label", `${info.event.title}, ${departmentName}${description ? `, ${description}` : ""}`);
                 },
                 eventDrop: info => persistMovedEvent(info, dotNetReference),
                 eventResize: info => persistMovedEvent(info, dotNetReference)
@@ -86,6 +110,19 @@ window.eseventsCalendar = (() => {
         },
         refresh() {
             calendar?.refetchEvents();
+        },
+        getEventColorOverride(userId, eventId) {
+            const color = window.localStorage.getItem(colorOverrideKey(userId, eventId));
+            return isHexColor(color) ? color : null;
+        },
+        setEventColorOverride(userId, eventId, color) {
+            const key = colorOverrideKey(userId, eventId);
+            if (color === null) {
+                window.localStorage.removeItem(key);
+                return;
+            }
+            if (!isHexColor(color)) throw new Error("Choose a valid event color.");
+            window.localStorage.setItem(key, color.toUpperCase());
         },
         getVisibleDates() {
             if (!calendar) throw new Error("The calendar is not ready.");

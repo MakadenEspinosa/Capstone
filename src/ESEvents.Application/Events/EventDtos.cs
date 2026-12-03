@@ -33,7 +33,9 @@ public sealed record CalendarEventDto(
     Guid? DepartmentId,
     EventRole? CurrentUserRole,
     bool CanManage,
-    IReadOnlyList<EventParticipantDto> Participants)
+    IReadOnlyList<EventParticipantDto> Participants,
+    string? DepartmentName = null,
+    string? DepartmentColor = null)
 {
     public static CalendarEventDto From(Event @event, Guid currentUserId, bool isAdministrator) => new(
         @event.Id,

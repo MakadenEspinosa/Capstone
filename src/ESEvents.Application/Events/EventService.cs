@@ -286,7 +286,15 @@ public sealed class EventService(
         foreach (var participant in dto.Participants)
             if (await companies.IsMemberAsync(@event.CompanyId!.Value, participant.UserId, ct))
                 participants.Add(participant);
-        return dto with { Participants = participants };
+        var department = @event.DepartmentId is { } departmentId && @event.CompanyId is { } companyId
+            ? await departments.GetCalendarInfoAsync(departmentId, companyId, ct)
+            : null;
+        return dto with
+        {
+            Participants = participants,
+            DepartmentName = department?.Name,
+            DepartmentColor = department?.Color
+        };
     }
 
     private static void EnsureCompany(Event @event, Guid companyId)

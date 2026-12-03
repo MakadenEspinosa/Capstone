@@ -1,6 +1,9 @@
 @inherits LayoutComponentBase
+@inject IJSRuntime JavaScript
+@inject ILogger<MainLayout> Logger
+@inject ISnackbar Snackbar
 
-<MudThemeProvider Theme="@theme" DefaultScrollbar="true" />
+<MudThemeProvider Theme="@theme" IsDarkMode="@isDarkMode" DefaultScrollbar="true" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
@@ -76,6 +79,10 @@
             <div class="topbar-title"><span> E-S EVENTS </span><span class="topbar-separator">/</span> Workspace</div>
             <AuthorizeView Context="headerAuth">
                 <Authorized>
+                    <MudIconButton Icon="@(isDarkMode ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
+                                   Color="Color.Inherit" aria-label="@(isDarkMode ? "Switch to light mode" : "Switch to dark mode")"
+                                   aria-pressed="@(isDarkMode ? "true" : "false")"
+                                   OnClick="ToggleThemeAsync" />
                     <a class="topbar-account" href="/ui/user" aria-label="My profile">
                         <span class="account-avatar"><MudIcon Icon="@Icons.Material.Outlined.Person" /></span>
                         <span>My profile</span>
@@ -94,6 +101,7 @@
 
 @code {
     private bool navigationOpen;
+    private bool isDarkMode;
 
     private readonly MudTheme theme = new()
     {
@@ -106,8 +114,48 @@
             Surface = "#ffffff",
             TextPrimary = "#25292d",
             TextSecondary = "#687078"
+        },
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#fcff06",
+            PrimaryContrastText = "#25292d",
+            Secondary = "#c5a900",
+            Background = "#171a1c",
+            Surface = "#24282a",
+            TextPrimary = "#f2f3f0",
+            TextSecondary = "#b8bec0"
         }
     };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            isDarkMode = await JavaScript.InvokeAsync<bool>("eseventsTheme.initialize");
+            StateHasChanged();
+        }
+        catch (JSException exception)
+        {
+            Logger.LogError(exception, "Could not initialize the user's appearance preference.");
+            Snackbar.Add("Could not load your appearance preference. The system theme will still be applied to the page.", Severity.Warning);
+        }
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        var newPreference = !isDarkMode;
+        try
+        {
+            await JavaScript.InvokeVoidAsync("eseventsTheme.setDarkMode", newPreference);
+            isDarkMode = newPreference;
+        }
+        catch (JSException exception)
+        {
+            Logger.LogError(exception, "Could not save the user's appearance preference.");
+            Snackbar.Add("Could not save your appearance preference. Please check your browser's storage settings.", Severity.Error);
+        }
+    }
 
     private void ToggleNavigation() => navigationOpen = !navigationOpen;
     private void CloseNavigation() => navigationOpen = false;

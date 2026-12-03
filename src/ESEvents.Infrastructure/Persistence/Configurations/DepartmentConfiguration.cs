@@ -13,6 +13,7 @@ internal sealed class DepartmentConfiguration : IEntityTypeConfiguration<Departm
         b.Property(d => d.Name).HasMaxLength(Department.MaxNameLength).IsRequired();
         b.Property(d => d.NormalizedName).HasMaxLength(Department.MaxNameLength).IsRequired();
         b.Property(d => d.Description).HasMaxLength(Department.MaxDescriptionLength);
+        b.Property(d => d.Color).HasMaxLength(7).HasDefaultValue(Department.DefaultColor).IsRequired();
         b.HasIndex(d => new { d.CompanyId, d.NormalizedName }).IsUnique();
         b.HasOne<Domain.Companies.Company>()
             .WithMany()

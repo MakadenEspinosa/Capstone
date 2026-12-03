@@ -8,6 +8,7 @@ using ESEvents.Web.Components;
 using ESEvents.Web.Hubs;
 using ESEvents.Web.Services;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
@@ -27,6 +28,7 @@ builder.Services.AddScoped<IChatNotifier, SignalRChatNotifier>();
 builder.Services.AddScoped<ESEvents.Application.Companies.ICompanyAccessRevoker, SignalRCompanyAccessRevoker>();
 
 builder.Services.AddScoped<ISignalRService, SignalRService>();
+builder.Services.AddScoped<CircuitHandler, ChatCircuitHandler>();
 builder.Services.AddScoped<IEventExportService, EventExportService>();
 
 builder.Services.AddCascadingAuthenticationState();

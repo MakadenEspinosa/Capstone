@@ -14,11 +14,6 @@
         <MudText Typo="Typo.body2" Class="page-description">Manage your company, its people, and access.</MudText>
     </div>
 </div>
-<MudAlert Severity="Severity.Warning" Class="form-alert">
-    Company isolation code is implemented but this deployment has not yet been
-    verified. Do not use separate companies' confidential data until the updated
-    application and database migrations have been deployed and checked.
-</MudAlert>
 @if (!string.IsNullOrEmpty(message))
 {
     <MudAlert Severity="@severity" Class="form-alert">@message</MudAlert>

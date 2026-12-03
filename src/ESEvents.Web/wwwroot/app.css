@@ -7,6 +7,13 @@
     --ink: #25292d;
     --muted: #687078;
     --line: #e2e5e3;
+    --surface: #ffffff;
+    --surface-subtle: #f8f9f7;
+    --soft-surface: #fafae9;
+    --link: #605500;
+    --link-hover: #342f00;
+    --field-border: #cbd0cc;
+    --focus-color: #9b8800;
 }
 
 html, body {
@@ -19,8 +26,8 @@ html, body {
 
 *, *::before, *::after { box-sizing: border-box; }
 
-a { color: #605500; }
-a:hover { color: #342f00; }
+a { color: var(--link); }
+a:hover { color: var(--link-hover); }
 
 .workspace-shell { min-height: 100vh; }
 
@@ -80,13 +87,14 @@ a:hover { color: #342f00; }
     min-height: 66px;
     padding: 0 2.5rem;
     border-bottom: 1px solid var(--line);
-    background: rgba(255, 255, 255, .9);
+    background: var(--surface);
 }
-.topbar-title { color: #676d68; font-size: .82rem; font-weight: 600; }
-.topbar-title > span:first-child { color: #333; font-size: .7rem; font-weight: 800; letter-spacing: .1em; }
+.topbar-title { color: var(--muted); font-size: .82rem; font-weight: 600; }
+.topbar-title > span:first-child { color: var(--ink); font-size: .7rem; font-weight: 800; letter-spacing: .1em; }
 .topbar-separator { margin: 0 .55rem; color: #c4c7c4; }
-.topbar-account { display: flex; align-items: center; gap: .65rem; margin-left: auto; color: #414640; font-size: .84rem; font-weight: 600; text-decoration: none; }
+.topbar-account { display: flex; align-items: center; gap: .65rem; margin-left: auto; color: var(--ink); font-size: .84rem; font-weight: 600; text-decoration: none; }
 .account-avatar, .panel-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 50%; background: var(--brand-soft-yellow); color: #44410d; }
+.account-avatar, .profile-panel .panel-icon { background-color: #f5f4ce; color: #44410d; }
 .account-avatar { width: 34px; height: 34px; }
 .account-avatar .mud-icon-root { font-size: 1.1rem; }
 .topbar-subtitle { margin-left: auto; color: var(--muted); font-size: .8rem; }
@@ -94,14 +102,14 @@ a:hover { color: #342f00; }
 .main-content { max-width: 1600px; margin: 0 auto; padding: 2.5rem 3rem 4rem; animation: page-enter .3s ease both; }
 
 .page-heading, .calendar-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.8rem; }
-.page-eyebrow { margin-bottom: .45rem; color: #797b51; font-size: .68rem; font-weight: 800; letter-spacing: .14em; }
-.page-heading .mud-typography-h4, .calendar-heading .mud-typography-h4, .auth-panel .mud-typography-h4 { color: #262b28; font-size: 2rem; font-weight: 700; letter-spacing: -.035em; }
+.page-eyebrow { margin-bottom: .45rem; color: #666a3b; font-size: .68rem; font-weight: 800; letter-spacing: .14em; }
+.page-heading .mud-typography-h4, .calendar-heading .mud-typography-h4, .auth-panel .mud-typography-h4 { color: var(--ink); font-size: 2rem; font-weight: 700; letter-spacing: -.035em; }
 .page-description { color: var(--muted); }
 .page-panel, .calendar-editor {
     padding: 1.75rem;
     border: 1px solid var(--line);
     border-radius: 12px !important;
-    background: #fff;
+    background: var(--surface);
     box-shadow: 0 4px 18px rgba(28, 38, 30, .045) !important;
 }
 .page-panel { max-width: 48rem; margin: 1.5rem 0; }
@@ -111,12 +119,17 @@ a:hover { color: #342f00; }
 .panel-icon { width: 52px; height: 52px; }
 .panel-divider { margin: 1.5rem 0; }
 .field-gap { margin-top: 1rem; }
-.form-field, .calendar-input { display: grid; gap: .4rem; margin-top: 1rem; color: #414741; font-size: .88rem; font-weight: 600; }
+.form-field, .calendar-input { display: grid; gap: .4rem; margin-top: 1rem; color: var(--ink); font-size: .88rem; font-weight: 600; }
 .form-field input, .calendar-input input {
-    width: 100%; min-height: 2.85rem; padding: .6rem .75rem; border: 1px solid #cbd0cc;
-    border-radius: 7px; background: #fff; color: var(--ink); font: inherit;
+    width: 100%; min-height: 2.85rem; padding: .6rem .75rem; border: 1px solid var(--field-border);
+    border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit;
 }
-.form-field input:focus, .calendar-input input:focus { outline: 2px solid #b6a000; outline-offset: 1px; }
+.form-field input:focus, .calendar-input input:focus { outline: 2px solid var(--focus-color); outline-offset: 1px; }
+.department-color-field { display: grid; gap: .4rem; margin-top: 1rem; color: var(--ink); font-size: .88rem; font-weight: 600; }
+.department-color-field input[type="color"] { width: 3.25rem; height: 2.5rem; padding: .2rem; border: 1px solid var(--field-border); border-radius: 6px; background: var(--surface); cursor: pointer; }
+.department-color-value { display: inline-flex; align-items: center; gap: .5rem; font-variant-numeric: tabular-nums; }
+.department-color-swatch { display: inline-block; flex: 0 0 auto; width: 1rem; height: 1rem; border: 1px solid rgba(0, 0, 0, .35); border-radius: 50%; background: var(--department-color); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .submit-button { margin-top: 1.5rem; }
 .delete-account-button { margin-top: 1.5rem; margin-left: .75rem; }
 .form-alert, .page-alert { margin: 1rem 0; }
@@ -125,7 +138,7 @@ a:hover { color: #342f00; }
 .check-row { display: flex; gap: .5rem; align-items: center; margin-top: 1rem; }
 .inline-form { display: inline-flex; }
 .users-table { margin-top: 1.25rem; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 4px 18px rgba(28, 38, 30, .04); }
-.users-table .mud-table-head { background: #f8f9f7; }
+.users-table .mud-table-head { background: var(--surface-subtle); }
 .users-table .mud-table-cell { padding: 1rem; }
 .user-search { max-width: 32rem; }
 
@@ -139,7 +152,7 @@ a:hover { color: #342f00; }
 .company-management-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
 .company-section-title { margin: 0 0 .35rem; font-size: 1.1rem; font-weight: 700; }
 .company-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.25rem; }
-.company-code-note { margin-top: 1rem; padding: .8rem 1rem; border-left: 3px solid #c5a900; border-radius: 4px; background: #fafae9; }
+.company-code-note { margin-top: 1rem; padding: .8rem 1rem; border-left: 3px solid #c5a900; border-radius: 4px; background: var(--soft-surface); }
 .company-generated-code { display: grid; gap: .3rem; margin-top: 1rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
 .company-generated-code span { color: var(--muted); font-size: .8rem; }
 .company-member-list { margin-top: 1rem; border-top: 1px solid var(--line); }
@@ -152,12 +165,17 @@ a:hover { color: #342f00; }
 .calendar-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem); align-items: start; gap: 1.25rem; }
 .calendar-layout:has(.calendar-surface:only-child) { grid-template-columns: minmax(0, 1fr); }
 .calendar-editor + .calendar-layout { margin-top: 1.25rem; }
-.calendar-surface { min-width: 0; padding: 1.5rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 4px 18px rgba(28, 38, 30, .045); }
+.calendar-surface { min-width: 0; padding: 1.5rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 4px 18px rgba(28, 38, 30, .045); }
 .calendar-editor-heading { display: flex; align-items: center; justify-content: space-between; }
 .calendar-role { display: block; margin-top: 1rem; color: var(--muted); }
 .calendar-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.25rem; }
 .calendar-heading .calendar-actions { margin-top: 0; }
-.calendar-surface .fc { --fc-border-color: #e8ebe8; --fc-today-bg-color: #fafbe8; --fc-event-bg-color: #494a34; --fc-event-border-color: #494a34; }
+.calendar-surface .fc { --fc-border-color: var(--line); --fc-today-bg-color: var(--soft-surface); --fc-event-bg-color: #494a34; --fc-event-border-color: #494a34; --fc-page-bg-color: var(--surface); --fc-neutral-bg-color: var(--surface-subtle); --fc-list-event-hover-bg-color: var(--surface-subtle); color: var(--ink); }
+.calendar-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem; margin-top: 1rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.calendar-legend-title { color: var(--muted); font-size: .75rem; font-weight: 700; }
+.calendar-legend-item { display: inline-flex; align-items: center; gap: .4rem; font-size: .8rem; }
+.calendar-personal-color { display: grid; gap: .2rem; margin-top: 1rem; }
+.calendar-personal-color .department-color-field { margin-top: 0; }
 .calendar-surface .fc .fc-button-primary { border-color: #3a3b36; background-color: #3a3b36; }
 .calendar-surface .fc .fc-button-primary:hover, .calendar-surface .fc .fc-button-primary:focus { border-color: #171b18; background-color: #171b18; }
 .calendar-surface .fc .fc-toolbar-title { font-size: 1.25rem; font-weight: 700; }
@@ -167,9 +185,10 @@ a:hover { color: #342f00; }
 .chat-workspace { padding: 0 !important; }
 .chat-page .mud-paper { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .chat-page .message-bubble.sent { background: #444738; color: #fff; }
+.mud-avatar.chat-user-avatar { background-color: #333333; color: #ffffff; }
 
 .mud-button-root, .mud-icon-button, .mud-paper, .mud-table-row { transition: background-color .18s ease, box-shadow .18s ease, border-color .18s ease; }
-:focus-visible { outline: 2px solid #ae9a00; outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 3px; }
 @keyframes page-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -199,4 +218,85 @@ a:hover { color: #342f00; }
     .calendar-surface .fc .fc-toolbar-title { font-size: 1.05rem; }
     .topbar-subtitle, .topbar-account > span:last-child { display: none; }
     .delete-account-button { margin-left: 0; }
+}
+
+html[data-theme="dark"] {
+    color-scheme: dark;
+    --brand-smoke: #242729;
+    --brand-dark: #171a1c;
+    --brand-yellow: #fcff06;
+    --brand-soft-yellow: #47451f;
+    --canvas: #171a1c;
+    --ink: #f2f3f0;
+    --muted: #b8bec0;
+    --line: #3b4245;
+    --surface: #24282a;
+    --surface-subtle: #2b3032;
+    --soft-surface: #37362a;
+    --link: #f2dd39;
+    --link-hover: #fff29a;
+    --field-border: #596267;
+    --focus-color: #fcff06;
+}
+
+html[data-theme="dark"] .workspace-topbar { border-color: var(--line); }
+html[data-theme="dark"] .department-color-swatch { border-color: rgba(255, 255, 255, .55); }
+html[data-theme="dark"] .page-eyebrow { color: #d6d989; }
+html[data-theme="dark"] .company-code-note { color: var(--ink); }
+html[data-theme="dark"] .company-member-role { background: #363b3d; color: #e3e7e4; }
+html[data-theme="dark"] .calendar-surface .fc .fc-button-primary { border-color: #c5a900; background-color: #c5a900; color: #171a1c; }
+html[data-theme="dark"] .calendar-surface .fc .fc-button-primary:hover,
+html[data-theme="dark"] .calendar-surface .fc .fc-button-primary:focus { border-color: #fcff06; background-color: #fcff06; color: #171a1c; }
+html[data-theme="dark"] .calendar-surface .fc .fc-col-header-cell,
+html[data-theme="dark"] .calendar-surface .fc .fc-timegrid-slot-label,
+html[data-theme="dark"] .calendar-surface .fc .fc-daygrid-day-number { color: var(--ink); }
+html[data-theme="dark"] .calendar-surface .fc .fc-daygrid-day.fc-day-today { background: var(--soft-surface); }
+html[data-theme="dark"] .chat-page .message-bubble.sent { background: #4a4b41; color: #fff; }
+
+@media (prefers-color-scheme: dark) {
+    html:not([data-theme]), html[data-theme="system"] {
+        color-scheme: dark;
+        --brand-smoke: #242729;
+        --brand-dark: #171a1c;
+        --brand-yellow: #fcff06;
+        --brand-soft-yellow: #47451f;
+        --canvas: #171a1c;
+        --ink: #f2f3f0;
+        --muted: #b8bec0;
+        --line: #3b4245;
+        --surface: #24282a;
+        --surface-subtle: #2b3032;
+        --soft-surface: #37362a;
+        --link: #f2dd39;
+        --link-hover: #fff29a;
+        --field-border: #596267;
+        --focus-color: #fcff06;
+    }
+
+    html:not([data-theme]) .workspace-topbar,
+    html[data-theme="system"] .workspace-topbar { border-color: var(--line); }
+    html:not([data-theme]) .department-color-swatch,
+    html[data-theme="system"] .department-color-swatch { border-color: rgba(255, 255, 255, .55); }
+    html:not([data-theme]) .page-eyebrow,
+    html[data-theme="system"] .page-eyebrow { color: #d6d989; }
+    html:not([data-theme]) .company-code-note,
+    html[data-theme="system"] .company-code-note { color: var(--ink); }
+    html:not([data-theme]) .company-member-role,
+    html[data-theme="system"] .company-member-role { background: #363b3d; color: #e3e7e4; }
+    html:not([data-theme]) .calendar-surface .fc .fc-button-primary,
+    html[data-theme="system"] .calendar-surface .fc .fc-button-primary { border-color: #c5a900; background-color: #c5a900; color: #171a1c; }
+    html:not([data-theme]) .calendar-surface .fc .fc-button-primary:hover,
+    html:not([data-theme]) .calendar-surface .fc .fc-button-primary:focus,
+    html[data-theme="system"] .calendar-surface .fc .fc-button-primary:hover,
+    html[data-theme="system"] .calendar-surface .fc .fc-button-primary:focus { border-color: #fcff06; background-color: #fcff06; color: #171a1c; }
+    html:not([data-theme]) .calendar-surface .fc .fc-col-header-cell,
+    html:not([data-theme]) .calendar-surface .fc .fc-timegrid-slot-label,
+    html:not([data-theme]) .calendar-surface .fc .fc-daygrid-day-number,
+    html[data-theme="system"] .calendar-surface .fc .fc-col-header-cell,
+    html[data-theme="system"] .calendar-surface .fc .fc-timegrid-slot-label,
+    html[data-theme="system"] .calendar-surface .fc .fc-daygrid-day-number { color: var(--ink); }
+    html:not([data-theme]) .calendar-surface .fc .fc-daygrid-day.fc-day-today,
+    html[data-theme="system"] .calendar-surface .fc .fc-daygrid-day.fc-day-today { background: var(--soft-surface); }
+    html:not([data-theme]) .chat-page .message-bubble.sent,
+    html[data-theme="system"] .chat-page .message-bubble.sent { background: #4a4b41; color: #fff; }
 }

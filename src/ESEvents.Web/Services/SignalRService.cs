@@ -13,6 +13,7 @@ public sealed class SignalRService(
     private IDisposable? _subscription;
     private Guid _userId;
     private Guid _companyId;
+    private bool _reconnectOnCircuitUp;
 
     public bool IsConnected => _subscription is not null;
     public event Action<bool>? OnConnectionStateChanged;
@@ -46,8 +47,27 @@ public sealed class SignalRService(
         OnConnectionStateChanged?.Invoke(true);
     }
 
-    public Task DisconnectAsync()
+    public Task DisconnectAsync() => DisconnectAsync(clearReconnect: true);
+
+    public async Task OnCircuitConnectionDownAsync()
     {
+        _reconnectOnCircuitUp |= IsConnected;
+        await DisconnectAsync(clearReconnect: false);
+    }
+
+    public async Task OnCircuitConnectionUpAsync()
+    {
+        if (!_reconnectOnCircuitUp) return;
+
+        _reconnectOnCircuitUp = false;
+        await ConnectAsync(_userId, _companyId);
+    }
+
+    private Task DisconnectAsync(bool clearReconnect)
+    {
+        if (clearReconnect)
+            _reconnectOnCircuitUp = false;
+
         if (_subscription is null) return Task.CompletedTask;
         _subscription.Dispose();
         _subscription = null;
@@ -57,6 +77,7 @@ public sealed class SignalRService(
 
     private void HandleAccessRevoked()
     {
+        _reconnectOnCircuitUp = false;
         _subscription = null;
         OnConnectionStateChanged?.Invoke(false);
     }

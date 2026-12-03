@@ -23,6 +23,12 @@ internal sealed class DepartmentRepository(AppDbContext db) : IDepartmentReposit
     public Task<Department?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
         db.Departments.Include(d => d.Members).FirstOrDefaultAsync(d => d.Id == id, ct);
 
+    public Task<DepartmentCalendarInfo?> GetCalendarInfoAsync(Guid id, Guid companyId, CancellationToken ct = default) =>
+        db.Departments
+            .Where(d => d.Id == id && d.CompanyId == companyId)
+            .Select(d => new DepartmentCalendarInfo(d.Name, d.Color))
+            .SingleOrDefaultAsync(ct);
+
     public Task<Department?> GetUnassignedAsync(Guid id, CancellationToken ct = default) =>
         db.Departments.Include(d => d.Members).FirstOrDefaultAsync(d => d.Id == id && d.CompanyId == null, ct);
 

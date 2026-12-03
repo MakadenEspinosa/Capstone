@@ -57,6 +57,27 @@ public class DepartmentTests
     }
 
     [Fact]
+    public void CreateAndUpdate_NormalizeCalendarColorAndPreserveItWhenOmitted()
+    {
+        var department = Department.Create("Sales", color: "#a1b2c3");
+
+        Assert.Equal("#A1B2C3", department.Color);
+
+        department.Update("Marketing", null, "#D4E5F6");
+        Assert.Equal("#D4E5F6", department.Color);
+
+        department.Update("Operations", null);
+        Assert.Equal("#D4E5F6", department.Color);
+    }
+
+    [Theory]
+    [InlineData("red")]
+    [InlineData("#12345")]
+    [InlineData("#12345G")]
+    public void Create_RejectsInvalidCalendarColor(string color) =>
+        Assert.Throws<DomainException>(() => Department.Create("Sales", color: color));
+
+    [Fact]
     public void AddMember_RejectsDuplicates()
     {
         var department = Department.Create("Sales");

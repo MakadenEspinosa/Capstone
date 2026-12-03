@@ -143,6 +143,13 @@ namespace ESEvents.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasDefaultValue("#52616B");
+
                     b.Property<Guid?>("CompanyId")
                         .HasColumnType("uuid");
 

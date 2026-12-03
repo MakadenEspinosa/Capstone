@@ -98,7 +98,7 @@ public sealed class DepartmentService(
         {
             var company = await GetCompanyAsync(requesterId, true, token);
             await EnsureManagerLockedAsync(company.Id, requesterId, token);
-            var department = Department.Create(request.Name, request.Description, company.Id);
+            var department = Department.Create(request.Name, request.Description, company.Id, request.Color);
             await EnsureNameAvailableAsync(department, token);
             await departments.AddAsync(department, token);
             await uow.SaveChangesAsync(token);
@@ -116,7 +116,7 @@ public sealed class DepartmentService(
             await EnsureManagerLockedAsync(company.Id, requesterId, token);
             var department = await departments.GetByIdAsync(id, token);
             if (department is null || department.CompanyId != company.Id) return;
-            department.Update(request.Name, request.Description);
+            department.Update(request.Name, request.Description, request.Color);
             await EnsureNameAvailableAsync(department, token);
             await uow.SaveChangesAsync(token);
             result = await ToDetailAsync(department, token);
@@ -246,6 +246,6 @@ public sealed class DepartmentService(
             .Select(u => new DepartmentMemberDto(u.Id, u.Email.Value, u.Profile.FirstName, u.Profile.LastName))
             .ToArray();
 
-        return new DepartmentDetailDto(department.Id, department.Name, department.Description, members);
+        return new DepartmentDetailDto(department.Id, department.Name, department.Description, members, department.Color);
     }
 }

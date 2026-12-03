@@ -25,6 +25,10 @@
     <MudText Typo="Typo.subtitle1">New department</MudText>
     <MudTextField T="string" Label="Name" @bind-Value="newName" MaxLength="100" Class="field-gap" />
     <MudTextField T="string" Label="Description" @bind-Value="newDescription" MaxLength="500" Class="field-gap" />
+    <label class="department-color-field">
+        <span>Calendar color</span>
+        <input type="color" aria-label="New department calendar color" @bind="newColor" />
+    </label>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateAsync" Class="submit-button">Add department</MudButton>
 </MudPaper>
 }
@@ -33,6 +37,7 @@
     <HeaderContent>
         <MudTh>Name</MudTh>
         <MudTh>Description</MudTh>
+        <MudTh>Calendar color</MudTh>
         <MudTh>Members</MudTh>
         <MudTh>Actions</MudTh>
     </HeaderContent>
@@ -55,6 +60,22 @@
             else
             {
                 @department.Description
+            }
+        </MudTd>
+        <MudTd DataLabel="Calendar color">
+            @if (editingId == department.Id)
+            {
+                <label class="department-color-field">
+                    <span class="visually-hidden">Calendar color for @department.Name</span>
+                    <input type="color" aria-label="Calendar color for @department.Name" @bind="editColor" />
+                </label>
+            }
+            else
+            {
+                <span class="department-color-value">
+                    <span class="department-color-swatch" style="--department-color: @department.Color" aria-hidden="true"></span>
+                    @department.Color
+                </span>
             }
         </MudTd>
         <MudTd DataLabel="Members">@department.MemberCount</MudTd>
@@ -122,8 +143,10 @@
     private Guid? editingId;
     private string newName = string.Empty;
     private string? newDescription;
+    private string newColor = "#52616B";
     private string editName = string.Empty;
     private string? editDescription;
+    private string editColor = "#52616B";
     private string? message;
     private Severity messageSeverity = Severity.Success;
     private Guid currentUserId;
@@ -174,9 +197,10 @@
 
     private Task CreateAsync() => RunAsync(async () =>
     {
-        await DepartmentService.CreateAsync(currentUserId, new CreateDepartmentRequest(newName, newDescription));
+        await DepartmentService.CreateAsync(currentUserId, new CreateDepartmentRequest(newName, newDescription, newColor));
         newName = string.Empty;
         newDescription = null;
+        newColor = "#52616B";
         await LoadAsync();
     }, "Department created.");
 
@@ -185,6 +209,7 @@
         editingId = department.Id;
         editName = department.Name;
         editDescription = department.Description;
+        editColor = department.Color;
     }
 
     private void CancelEdit() => editingId = null;
@@ -192,7 +217,7 @@
     private Task SaveAsync() => RunAsync(async () =>
     {
         if (editingId is not { } id) return;
-        await DepartmentService.UpdateAsync(id, currentUserId, new UpdateDepartmentRequest(editName, editDescription));
+        await DepartmentService.UpdateAsync(id, currentUserId, new UpdateDepartmentRequest(editName, editDescription, editColor));
         editingId = null;
         if (selected?.Id == id) selected = await DepartmentService.GetAsync(id, currentUserId);
         await LoadAsync();

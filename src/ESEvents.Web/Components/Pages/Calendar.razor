@@ -58,6 +58,19 @@
 <div class="calendar-layout">
     <section class="calendar-surface" aria-label="Calendar">
         <div @ref="calendarElement"></div>
+        @if (departments.Count > 0)
+        {
+            <div class="calendar-legend" aria-label="Department event color legend">
+                <span class="calendar-legend-title">Department colors</span>
+                @foreach (var department in departments)
+                {
+                    <span class="calendar-legend-item" @key="department.Id">
+                        <span class="department-color-swatch" style="--department-color: @department.Color" aria-hidden="true"></span>
+                        @department.Name
+                    </span>
+                }
+            </div>
+        }
     </section>
 
     @if (showEditor)
@@ -92,6 +105,30 @@
                     <MudSelectItem T="Guid?" Value="@((Guid?)department.Id)">@department.Name</MudSelectItem>
                 }
             </MudSelect>
+            <div class="calendar-personal-color">
+                <label class="department-color-field">
+                    <span>Your event color</span>
+                    <input type="color" aria-label="Choose your personal color for this event"
+                           value="@DisplayedEventColor" @onchange="OnEventColorChanged" />
+                </label>
+                <MudText Typo="Typo.caption">This only changes how the event appears in your calendar.</MudText>
+                @if (selectedEvent is not null)
+                {
+                    <div class="calendar-actions">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="SavePersonalColorAsync">
+                            Save my color
+                        </MudButton>
+                        @if (hasPersonalColor)
+                        {
+                            <MudButton Variant="Variant.Text" OnClick="ClearPersonalColorAsync">Use department color</MudButton>
+                        }
+                    </div>
+                }
+                else if (hasPersonalColor)
+                {
+                    <MudText Typo="Typo.caption">Your color will be saved when you create the event.</MudText>
+                }
+            </div>
             @if (selectedEvent is not null)
             {
                 <MudText Typo="Typo.caption" Class="calendar-role">
@@ -154,6 +191,7 @@
     private string? description;
     private string startLocal = string.Empty;
     private string endLocal = string.Empty;
+    private string selectedColor = string.Empty;
     private bool allDay;
     private bool isAdministrator;
     private bool calendarEnabled;
@@ -161,6 +199,7 @@
     private bool canManageSelected;
     private bool showEditor;
     private bool showExport;
+    private bool hasPersonalColor;
     private bool exportParticipants;
     private bool exporting;
     private string exportStart = string.Empty;
@@ -169,6 +208,11 @@
     private Severity messageSeverity = Severity.Info;
     private IEnumerable<ESEvents.Application.Companies.CompanyMemberDto> availableParticipants => users.Where(u =>
         selectedEvent is null || selectedEvent.Participants.All(p => p.UserId != u.UserId));
+    private string SelectedDepartmentColor =>
+        selectedEvent is not null && selectedEvent.DepartmentId == departmentId
+            ? selectedEvent.DepartmentColor ?? "#52616B"
+            : departments.FirstOrDefault(d => d.Id == departmentId)?.Color ?? selectedEvent?.DepartmentColor ?? "#52616B";
+    private string DisplayedEventColor => hasPersonalColor ? selectedColor : SelectedDepartmentColor;
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
@@ -210,7 +254,7 @@
         dotNetReference = DotNetObjectReference.Create(this);
         try
         {
-            await JavaScript.InvokeVoidAsync("eseventsCalendar.init", calendarElement, dotNetReference);
+            await JavaScript.InvokeVoidAsync("eseventsCalendar.init", calendarElement, dotNetReference, userId.ToString());
             calendarReady = true;
         }
         catch (JSException exception)
@@ -306,6 +350,20 @@
             endLocal = await JavaScript.InvokeAsync<string>("eseventsCalendar.toLocalDateTime", selectedEvent.End.ToString("O"));
             allDay = selectedEvent.AllDay;
             departmentId = selectedEvent.DepartmentId;
+            string? savedColor = null;
+            try
+            {
+                savedColor = await JavaScript.InvokeAsync<string?>(
+                    "eseventsCalendar.getEventColorOverride", userId.ToString(), selectedEvent.Id.ToString());
+            }
+            catch (JSException exception)
+            {
+                Logger.LogError(exception, "Could not load the personal color for event {EventId}.", selectedEvent.Id);
+                message = "Your saved event color could not be loaded. The department color is shown instead.";
+                messageSeverity = Severity.Warning;
+            }
+            hasPersonalColor = !string.IsNullOrWhiteSpace(savedColor);
+            selectedColor = savedColor ?? selectedEvent.DepartmentColor ?? "#52616B";
             canManageSelected = selectedEvent.CanManage;
             showEditor = true;
         }
@@ -367,6 +425,7 @@
             var endIso = await JavaScript.InvokeAsync<string>("eseventsCalendar.toUtcIso", endLocal);
             var start = DateTimeOffset.Parse(startIso, CultureInfo.InvariantCulture);
             var end = DateTimeOffset.Parse(endIso, CultureInfo.InvariantCulture);
+            CalendarEventDto? createdEvent = null;
 
             if (editingId is { } id)
             {
@@ -376,14 +435,29 @@
             }
             else
             {
-                await EventService.CreateAsync(userId, isAdministrator,
+                createdEvent = await EventService.CreateAsync(userId, isAdministrator,
                     new CreateEventRequest(title, start, end, allDay, departmentId, [], description));
                 message = "Event created.";
             }
 
             messageSeverity = Severity.Success;
+            if (createdEvent is not null && hasPersonalColor)
+            {
+                try
+                {
+                    await JavaScript.InvokeVoidAsync(
+                        "eseventsCalendar.setEventColorOverride", userId.ToString(), createdEvent.Id.ToString(), selectedColor);
+                }
+                catch (JSException exception)
+                {
+                    Logger.LogError(exception, "Event {EventId} was created, but its personal color could not be saved.", createdEvent.Id);
+                    message = "Event created, but your personal color could not be saved. Please try setting it again.";
+                    messageSeverity = Severity.Warning;
+                }
+            }
             showEditor = false;
             selectedEvent = null;
+            hasPersonalColor = false;
             await JavaScript.InvokeVoidAsync("eseventsCalendar.refresh");
         }
         catch (Exception exception)
@@ -418,6 +492,56 @@
     {
         var user = users.FirstOrDefault(u => u.UserId == id);
         return user is null ? "Unavailable account" : $"{user.FirstName} {user.LastName}";
+    }
+
+    private void OnEventColorChanged(ChangeEventArgs args)
+    {
+        if (args.Value is string color)
+        {
+            selectedColor = color;
+            hasPersonalColor = true;
+        }
+    }
+
+    private async Task SavePersonalColorAsync()
+    {
+        if (selectedEvent is null) return;
+        try
+        {
+            await JavaScript.InvokeVoidAsync(
+                "eseventsCalendar.setEventColorOverride", userId.ToString(), selectedEvent.Id.ToString(), selectedColor);
+            hasPersonalColor = true;
+            message = "Your event color was saved.";
+            messageSeverity = Severity.Success;
+            await JavaScript.InvokeVoidAsync("eseventsCalendar.refresh");
+        }
+        catch (JSException exception)
+        {
+            Logger.LogError(exception, "Could not save the personal color for event {EventId}.", selectedEvent.Id);
+            message = "Could not save your event color. Please try again.";
+            messageSeverity = Severity.Error;
+        }
+    }
+
+    private async Task ClearPersonalColorAsync()
+    {
+        if (selectedEvent is null) return;
+        try
+        {
+            await JavaScript.InvokeVoidAsync(
+                "eseventsCalendar.setEventColorOverride", userId.ToString(), selectedEvent.Id.ToString(), null);
+            hasPersonalColor = false;
+            selectedColor = SelectedDepartmentColor;
+            message = "Your personal color was removed.";
+            messageSeverity = Severity.Success;
+            await JavaScript.InvokeVoidAsync("eseventsCalendar.refresh");
+        }
+        catch (JSException exception)
+        {
+            Logger.LogError(exception, "Could not remove the personal color for event {EventId}.", selectedEvent.Id);
+            message = "Could not remove your personal color. Please try again.";
+            messageSeverity = Severity.Error;
+        }
     }
 
     private async Task AddParticipantAsync()
@@ -485,6 +609,8 @@
         description = null;
         departmentId = null;
         allDay = false;
+        selectedColor = "#52616B";
+        hasPersonalColor = false;
         message = null;
     }
 

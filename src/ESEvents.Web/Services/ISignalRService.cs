@@ -16,6 +16,8 @@ public interface ISignalRService
     Task ConnectAsync(Guid userId, Guid companyId);
     Task DisconnectAsync();
     Task ReconnectAsync(Guid userId, Guid companyId);
+    Task OnCircuitConnectionDownAsync();
+    Task OnCircuitConnectionUpAsync();
     Task SendMessageAsync(Guid companyId, Guid receiverId, string content);
     Task MarkAsReadAsync(Guid companyId, Guid senderId);
     Task BroadcastTypingAsync(Guid companyId, Guid receiverId);
