@@ -32,7 +32,7 @@
             <MudButton OnClick="SendMessageAsync"
                        Class="chat-send-button"
                        aria-label="Send message"
-                       Disabled="IsLoading || string.IsNullOrWhiteSpace(messageContent)"
+                       Disabled="!IsConnected || IsLoading || isSending || string.IsNullOrWhiteSpace(messageContent)"
                        Variant="Variant.Filled"
                        Color="Color.Primary">
                 @if (IsLoading)
@@ -61,8 +61,11 @@
         <MudAlert Severity="Severity.Error" Dense="true" Class="ma-2 mb-0">
             <MudText Typo="Typo.caption">
                 <MudIcon Icon="@Icons.Material.Filled.Warning" Class="mr-1" />
-                Not connected. Reconnecting...
+                Not connected. Your draft will be kept.
             </MudText>
+            <MudButton Size="Size.Small" OnClick="OnReconnect" Disabled="IsReconnecting">
+                @(IsReconnecting ? "Connecting..." : "Reconnect")
+            </MudButton>
         </MudAlert>
     }
 </MudPaper>
@@ -75,7 +78,13 @@
     public EventCallback OnTyping { get; set; }
 
     [Parameter]
+    public EventCallback OnReconnect { get; set; }
+
+    [Parameter]
     public bool IsConnected { get; set; } = false;
+
+    [Parameter]
+    public bool IsReconnecting { get; set; }
 
     [Parameter]
     public bool IsLoading { get; set; } = false;
@@ -89,7 +98,7 @@
 
     private async Task SendMessageAsync()
     {
-        if (isSending || IsLoading || string.IsNullOrWhiteSpace(messageContent))
+        if (!IsConnected || isSending || IsLoading || string.IsNullOrWhiteSpace(messageContent))
             return;
 
         isSending = true;

@@ -121,6 +121,9 @@
     public List<ChatMessageDto> Messages { get; set; } = new();
 
     [Parameter]
+    public TimeZoneInfo? BrowserTimeZone { get; set; }
+
+    [Parameter]
     public bool IsLoading { get; set; } = false;
 
     [Parameter]
@@ -193,7 +196,9 @@
 
     private string GetMessageTime(DateTime timestamp)
     {
-        return timestamp.ToString("HH:mm");
+        return BrowserTimeZone is null
+            ? "..."
+            : ChatTimeFormatter.FormatMessageTime(timestamp, BrowserTimeZone);
     }
 }
 

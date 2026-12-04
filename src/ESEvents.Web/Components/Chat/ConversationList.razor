@@ -112,6 +112,9 @@
     public List<ConversationDto> Conversations { get; set; } = new();
 
     [Parameter]
+    public TimeZoneInfo? BrowserTimeZone { get; set; }
+
+    [Parameter]
     public bool IsLoading { get; set; } = false;
 
     [Parameter]
@@ -152,7 +155,8 @@
                diff.TotalMinutes < 60 ? $"{(int)diff.TotalMinutes}m ago" :
                diff.TotalHours < 24 ? $"{(int)diff.TotalHours}h ago" :
                diff.TotalDays < 7 ? $"{(int)diff.TotalDays}d ago" :
-               timestamp.ToString("MMM d");
+               BrowserTimeZone is null ? "..." :
+               ChatTimeFormatter.ToBrowserTime(timestamp, BrowserTimeZone).ToString("MMM d");
     }
 
     private async Task OnNewConversationAsync()

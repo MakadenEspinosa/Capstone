@@ -5,9 +5,7 @@ namespace ESEvents.Web.Services;
 
 public sealed class SignalRService(
     ChatCircuitRegistry circuits,
-    IChatService chat,
-    ICompanyService companies,
-    IChatNotifier notifier,
+    IServiceScopeFactory scopeFactory,
     ILogger<SignalRService> logger) : ISignalRService, IAsyncDisposable
 {
     private IDisposable? _subscription;
@@ -26,6 +24,8 @@ public sealed class SignalRService(
 
     public async Task ConnectAsync(Guid userId, Guid companyId)
     {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var companies = scope.ServiceProvider.GetRequiredService<ICompanyService>();
         var companyIds = await companies.GetCompanyIdsForUserAsync(userId);
         if (companyIds.Count != 1 || companyIds[0] != companyId ||
             !await companies.IsMemberAsync(companyId, userId))
@@ -91,20 +91,27 @@ public sealed class SignalRService(
     public async Task SendMessageAsync(Guid companyId, Guid receiverId, string content)
     {
         EnsureConnected(companyId);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var chat = scope.ServiceProvider.GetRequiredService<IChatService>();
         await chat.SendMessageAsync(companyId, _userId, receiverId, content);
     }
 
     public async Task MarkAsReadAsync(Guid companyId, Guid senderId)
     {
         EnsureConnected(companyId);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var chat = scope.ServiceProvider.GetRequiredService<IChatService>();
         await chat.MarkAsReadAsync(companyId, _userId, senderId);
     }
 
     public async Task BroadcastTypingAsync(Guid companyId, Guid receiverId)
     {
         EnsureConnected(companyId);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var companies = scope.ServiceProvider.GetRequiredService<ICompanyService>();
         if (!await companies.IsMemberAsync(companyId, receiverId))
             throw new UnauthorizedAccessException("Recipient is not a member of this company.");
+        var notifier = scope.ServiceProvider.GetRequiredService<IChatNotifier>();
         await notifier.UserTypingAsync(companyId, _userId, receiverId);
     }
 
@@ -117,6 +124,8 @@ public sealed class SignalRService(
     public async Task<bool> IsUserOnlineAsync(Guid companyId, Guid userId)
     {
         EnsureConnected(companyId);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var companies = scope.ServiceProvider.GetRequiredService<ICompanyService>();
         if (!await companies.IsMemberAsync(companyId, userId))
             throw new UnauthorizedAccessException("Presence is limited to company members.");
         return circuits.GetOnlineUsers(companyId).Contains(userId);
@@ -125,6 +134,8 @@ public sealed class SignalRService(
     public async Task<Dictionary<Guid, bool>> GetUsersOnlineStatusAsync(Guid companyId, List<Guid> userIds)
     {
         EnsureConnected(companyId);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var companies = scope.ServiceProvider.GetRequiredService<ICompanyService>();
         var members = await companies.GetMembersAsync(companyId, _userId);
         var allowedIds = members.Select(member => member.UserId).Append(_userId).ToHashSet();
         if (userIds.Any(userId => !allowedIds.Contains(userId)))

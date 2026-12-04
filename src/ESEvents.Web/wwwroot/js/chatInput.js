@@ -11,3 +11,11 @@ document.addEventListener("keydown", event => {
     if (!event.repeat)
         field.closest(".message-input-container").querySelector(".chat-send-button").click();
 });
+
+window.eseventsChatTime = {
+    getTimeZone() {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (!timeZone) throw new Error("The browser could not determine your time zone.");
+        return timeZone;
+    }
+};

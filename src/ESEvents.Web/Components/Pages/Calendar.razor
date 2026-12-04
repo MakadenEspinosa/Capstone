@@ -76,7 +76,7 @@
     @if (showEditor)
     {
         <MudPaper Class="calendar-editor" Elevation="1">
-            <div class="calendar-editor-heading">
+            <div class="calendar-editor-heading" @ref="editorHeading" tabindex="-1">
                 <MudText Typo="Typo.h6">@(editingId is null ? "New event" : canManageSelected ? "Edit event" : "Event details")</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" aria-label="Close event details" OnClick="CloseEditor" />
             </div>
@@ -198,6 +198,8 @@
     private bool calendarReady;
     private bool canManageSelected;
     private bool showEditor;
+    private bool focusEditorAfterRender;
+    private ElementReference editorHeading;
     private bool showExport;
     private bool hasPersonalColor;
     private bool exportParticipants;
@@ -248,22 +250,35 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!calendarEnabled || dotNetReference is not null)
-            return;
+        if (calendarEnabled && dotNetReference is null)
+        {
+            dotNetReference = DotNetObjectReference.Create(this);
+            try
+            {
+                await JavaScript.InvokeVoidAsync("eseventsCalendar.init", calendarElement, dotNetReference, userId.ToString());
+                calendarReady = true;
+            }
+            catch (JSException exception)
+            {
+                Logger.LogError(exception, "Could not initialize the calendar.");
+                message = "Could not load the calendar. Please reload the page and try again.";
+                messageSeverity = Severity.Error;
+            }
+            StateHasChanged();
+        }
 
-        dotNetReference = DotNetObjectReference.Create(this);
-        try
+        if (focusEditorAfterRender && showEditor)
         {
-            await JavaScript.InvokeVoidAsync("eseventsCalendar.init", calendarElement, dotNetReference, userId.ToString());
-            calendarReady = true;
+            focusEditorAfterRender = false;
+            try
+            {
+                await JavaScript.InvokeVoidAsync("eseventsMobile.focusPanel", editorHeading, 900);
+            }
+            catch (JSException exception)
+            {
+                Logger.LogWarning(exception, "Could not bring the event editor into view.");
+            }
         }
-        catch (JSException exception)
-        {
-            Logger.LogError(exception, "Could not initialize the calendar.");
-            message = "Could not load the calendar. Please reload the page and try again.";
-            messageSeverity = Severity.Error;
-        }
-        StateHasChanged();
     }
 
     [JSInvokable]
@@ -330,6 +345,7 @@
         startLocal = await JavaScript.InvokeAsync<string>("eseventsCalendar.toLocalDateTime", startIso);
         endLocal = await JavaScript.InvokeAsync<string>("eseventsCalendar.toLocalDateTime", endIso);
         showEditor = true;
+        focusEditorAfterRender = true;
         StateHasChanged();
     }
 
@@ -366,6 +382,7 @@
             selectedColor = savedColor ?? selectedEvent.DepartmentColor ?? "#52616B";
             canManageSelected = selectedEvent.CanManage;
             showEditor = true;
+            focusEditorAfterRender = true;
         }
         catch (UnauthorizedAccessException)
         {
@@ -415,6 +432,7 @@
         startLocal = rounded.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
         endLocal = rounded.AddHours(1).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
         showEditor = true;
+        focusEditorAfterRender = true;
     }
 
     private async Task SaveAsync()
@@ -599,6 +617,7 @@
     private void CloseEditor()
     {
         showEditor = false;
+        focusEditorAfterRender = false;
         selectedEvent = null;
     }
 

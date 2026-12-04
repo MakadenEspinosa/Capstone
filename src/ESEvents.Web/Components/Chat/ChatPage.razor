@@ -4,15 +4,16 @@
 @using ESEvents.Application.Companies
 @using ESEvents.Application.Users
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
 @using MudBlazor
 @implements IAsyncDisposable
 @inject ISignalRService SignalRService
-@inject IChatService ChatService
-@inject ICompanyService CompanyService
+@inject IServiceScopeFactory ScopeFactory
 @inject ILogger<ChatPage> Logger
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NavigationManager NavigationManager
 @inject ISnackbar Snackbar
+@inject IJSRuntime JavaScript
 
 <PageTitle>Chat - ESEvents</PageTitle>
 
@@ -72,15 +73,18 @@
         </MudAlert>
     }
 
-    <MudGrid Spacing="2" Class="chat-page">
+    <MudGrid Spacing="2" Class="@($"chat-page {(mobileChatOpen ? "mobile-chat-open" : "")}")">
         <!-- Conversation List Panel -->
         <MudItem xs="12" sm="12" md="4" Class="conversation-panel">
-            <ConversationList 
-                @ref="conversationListComponent"
-                OnSelectConversation="OnSelectConversationAsync"
-                OnNewConversation="OpenNewConversationDialogAsync"
-                IsLoading="isLoadingConversations"
-                Conversations="conversations" />
+            <div class="conversation-list-content" @ref="conversationListHeading" tabindex="-1" role="region" aria-label="Conversations">
+                <ConversationList
+                    @ref="conversationListComponent"
+                    OnSelectConversation="OnSelectConversationAsync"
+                    OnNewConversation="OpenNewConversationDialogAsync"
+                    IsLoading="isLoadingConversations"
+                    BrowserTimeZone="browserTimeZone"
+                    Conversations="conversations" />
+            </div>
         </MudItem>
 
         <!-- Chat Window Panel -->
@@ -98,19 +102,29 @@
             }
             else
             {
-                <ChatWindow 
-                    @ref="chatWindowComponent"
-                    Conversation="selectedConversation"
-                    Messages="messages"
-                    IsLoading="isLoadingMessages"
-                    OnLoadMore="LoadMoreMessagesAsync"
-                    CurrentUserId="currentUserId" />
+                <div class="chat-window-content" @ref="chatHeading" tabindex="-1" role="region"
+                     aria-label="@($"Conversation with {selectedConversation.OtherUserName}")">
+                    <MudButton Class="mobile-chat-back" StartIcon="@Icons.Material.Filled.ArrowBack"
+                               OnClick="BackToConversations">
+                        Conversations
+                    </MudButton>
+                    <ChatWindow
+                        @ref="chatWindowComponent"
+                        Conversation="selectedConversation"
+                        Messages="messages"
+                        BrowserTimeZone="browserTimeZone"
+                        IsLoading="isLoadingMessages"
+                        OnLoadMore="LoadMoreMessagesAsync"
+                        CurrentUserId="currentUserId" />
 
-                <MessageInput 
-                    OnSendMessage="SendMessageAsync"
-                    OnTyping="BroadcastTypingAsync"
-                    IsConnected="isConnected"
-                    IsLoading="isSendingMessage" />
+                    <MessageInput
+                        OnSendMessage="SendMessageAsync"
+                        OnTyping="BroadcastTypingAsync"
+                        OnReconnect="ConnectToCompanyAsync"
+                        IsConnected="isConnected"
+                        IsReconnecting="isConnecting"
+                        IsLoading="isSendingMessage" />
+                </div>
             }
         </MudItem>
     </MudGrid>
@@ -159,10 +173,66 @@
     private bool signalRHandlersRegistered;
     
     private bool isConnected = false;
+    private bool isConnecting;
     private bool isLoadingConversations = false;
     private bool isLoadingMessages = false;
     private bool isSendingMessage = false;
+    private bool isDisposed;
+    private bool mobileChatOpen;
+    private bool focusMobileChat;
+    private bool focusMobileConversations;
+    private ElementReference chatHeading;
+    private ElementReference conversationListHeading;
     private long? messagePageToken = null;
+    private TimeZoneInfo? browserTimeZone;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var timeZoneId = await JavaScript.InvokeAsync<string>("eseventsChatTime.getTimeZone");
+                if (string.IsNullOrWhiteSpace(timeZoneId))
+                    throw new InvalidOperationException("The browser did not provide a time zone.");
+                browserTimeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+            }
+            catch (JSDisconnectedException)
+            {
+                return;
+            }
+            catch (Exception exception) when (exception is JSException or TimeZoneNotFoundException
+                                               or InvalidTimeZoneException or InvalidOperationException)
+            {
+                Logger.LogWarning(exception, "Could not determine the browser's time zone for chat.");
+                if (!isDisposed)
+                    Snackbar.Add("Chat times are unavailable because your time zone could not be determined.", Severity.Warning);
+            }
+
+            if (!isDisposed) StateHasChanged();
+        }
+
+        if (!focusMobileChat && !focusMobileConversations) return;
+
+        var target = focusMobileChat ? chatHeading : conversationListHeading;
+        focusMobileChat = false;
+        focusMobileConversations = false;
+        try
+        {
+            await JavaScript.InvokeVoidAsync("eseventsMobile.focusPanel", target, 959.98);
+        }
+        catch (JSException exception)
+        {
+            Logger.LogWarning(exception, "Could not bring the chat panel into view.");
+        }
+    }
+
+    private void BackToConversations()
+    {
+        mobileChatOpen = false;
+        focusMobileChat = false;
+        focusMobileConversations = true;
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -191,7 +261,11 @@
                 return;
             }
 
-            availableCompanies = (await CompanyService.GetForUserAsync(currentUserId)).ToList();
+            await using (var scope = ScopeFactory.CreateAsyncScope())
+            {
+                var companyService = scope.ServiceProvider.GetRequiredService<ICompanyService>();
+                availableCompanies = (await companyService.GetForUserAsync(currentUserId)).ToList();
+            }
             if (availableCompanies.Count != 1)
             {
                 if (availableCompanies.Count > 1)
@@ -200,7 +274,8 @@
             }
 
             companyId = availableCompanies[0].Id;
-            companyMembers = (await ChatService.GetCompanyMembersAsync(companyId, currentUserId)).ToList();
+            companyMembers = (await WithChatServiceAsync(
+                service => service.GetCompanyMembersAsync(companyId, currentUserId))).ToList();
             
             // Load conversations first (don't require SignalR)
             try
@@ -230,7 +305,8 @@
         try
         {
             isLoadingConversations = true;
-            conversations = (await ChatService.GetConversationsAsync(companyId, currentUserId)).ToList();
+            conversations = (await WithChatServiceAsync(
+                service => service.GetConversationsAsync(companyId, currentUserId))).ToList();
             StateHasChanged();
         }
         catch (Exception ex)
@@ -249,9 +325,13 @@
         try
         {
             selectedConversation = conversation;
+            mobileChatOpen = true;
+            focusMobileChat = true;
+            focusMobileConversations = false;
             messages.Clear();
             messagePageToken = null;
             await LoadConversationMessagesAsync();
+            if (selectedConversation != conversation) return;
             
             // Mark conversation as read
             if (conversation.UnreadCount > 0)
@@ -269,17 +349,21 @@
 
     private async Task LoadConversationMessagesAsync()
     {
+        var conversation = selectedConversation;
+        if (conversation is null) return;
+        var requestedCompanyId = companyId;
         try
         {
             isLoadingMessages = true;
-            var response = await ChatService.GetConversationAsync(
-                companyId,
+            var response = await WithChatServiceAsync(service => service.GetConversationAsync(
+                requestedCompanyId,
                 currentUserId,
-                selectedConversation.OtherUserId,
+                conversation.OtherUserId,
                 pageSize: 50,
-                pageToken: messagePageToken);
-            
-            messages = SortChronologically(response.Messages);
+                pageToken: messagePageToken));
+            if (selectedConversation != conversation || companyId != requestedCompanyId) return;
+
+            messages = SortChronologically(response.Messages.Concat(messages));
             messagePageToken = response.NextPageToken;
             StateHasChanged();
         }
@@ -290,13 +374,18 @@
         }
         finally
         {
-            isLoadingMessages = false;
+            if (selectedConversation == conversation && companyId == requestedCompanyId)
+                isLoadingMessages = false;
         }
     }
 
     private async Task LoadMoreMessagesAsync()
     {
-        if (messagePageToken == null)
+        var conversation = selectedConversation;
+        if (conversation is null || isLoadingMessages) return;
+        var requestedCompanyId = companyId;
+        var requestedPageToken = messagePageToken;
+        if (requestedPageToken == null)
         {
             Snackbar.Add("No more messages to load", Severity.Info);
             return;
@@ -305,13 +394,14 @@
         try
         {
             isLoadingMessages = true;
-            var response = await ChatService.GetConversationAsync(
-                companyId,
+            var response = await WithChatServiceAsync(service => service.GetConversationAsync(
+                requestedCompanyId,
                 currentUserId,
-                selectedConversation.OtherUserId,
+                conversation.OtherUserId,
                 pageSize: 50,
-                pageToken: messagePageToken);
-            
+                pageToken: requestedPageToken));
+            if (selectedConversation != conversation || companyId != requestedCompanyId) return;
+
             messages = SortChronologically(response.Messages.Concat(messages));
             messagePageToken = response.NextPageToken;
             StateHasChanged();
@@ -323,22 +413,24 @@
         }
         finally
         {
-            isLoadingMessages = false;
+            if (selectedConversation == conversation && companyId == requestedCompanyId)
+                isLoadingMessages = false;
         }
     }
 
     private async Task SendMessageAsync(string content)
     {
-        if (string.IsNullOrWhiteSpace(content) || selectedConversation is null)
-            return;
+        if (isDisposed || isSendingMessage || !isConnected || !SignalRService.IsConnected ||
+            string.IsNullOrWhiteSpace(content) || selectedConversation is null)
+        {
+            if (!isDisposed)
+                Snackbar.Add("Chat is not ready to send. Please reconnect and try again.", Severity.Warning);
+            throw new InvalidOperationException("Chat is not ready to send a message.");
+        }
 
         try
         {
             isSendingMessage = true;
-            // The shared per-circuit connection can be dropped by another page's disposal; restore it.
-            if (!SignalRService.IsConnected)
-                await ConnectToCompanyAsync();
-            isConnected = SignalRService.IsConnected;
             await SignalRService.SendMessageAsync(companyId, selectedConversation.OtherUserId, content);
         }
         catch (Exception ex)
@@ -447,10 +539,26 @@
             .ThenBy(message => message.Id)
             .ToList();
 
-    private Task BroadcastTypingAsync() =>
-        selectedConversation is null
-            ? Task.CompletedTask
-            : SignalRService.BroadcastTypingAsync(companyId, selectedConversation.OtherUserId);
+    private async Task BroadcastTypingAsync()
+    {
+        if (isDisposed || !isConnected || !SignalRService.IsConnected || selectedConversation is null)
+            return;
+
+        try
+        {
+            await SignalRService.BroadcastTypingAsync(companyId, selectedConversation.OtherUserId);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Could not send chat typing notification.");
+        }
+    }
+
+    private async Task<T> WithChatServiceAsync<T>(Func<IChatService, Task<T>> action)
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        return await action(scope.ServiceProvider.GetRequiredService<IChatService>());
+    }
 
     private void HandleConnectionStateChanged(bool connected) => RunOnCircuit(() =>
     {
@@ -474,6 +582,8 @@
 
     private async Task ConnectToCompanyAsync()
     {
+        if (isConnecting || isDisposed) return;
+        isConnecting = true;
         SubscribeToRealtimeEvents();
         try
         {
@@ -489,7 +599,11 @@
             isConnected = false;
             await SignalRService.DisconnectAsync();
             UnsubscribeFromRealtimeEvents();
-            Snackbar.Add("Chat is available, but its live connection could not be established.", Severity.Error);
+            Snackbar.Add("Chat could not connect. Please try reconnecting.", Severity.Error);
+        }
+        finally
+        {
+            isConnecting = false;
         }
     }
 
@@ -542,9 +656,12 @@
         if (selectedCompanyId == companyId) return;
         companyId = selectedCompanyId;
         selectedConversation = null;
+        isLoadingMessages = false;
+        mobileChatOpen = false;
         messages.Clear();
         newConversationUserId = null;
-        companyMembers = (await ChatService.GetCompanyMembersAsync(companyId, currentUserId)).ToList();
+        companyMembers = (await WithChatServiceAsync(
+            service => service.GetCompanyMembersAsync(companyId, currentUserId))).ToList();
         await LoadConversationsAsync();
         await ConnectToCompanyAsync();
     }
@@ -555,8 +672,8 @@
 
         try
         {
-            var result = await ChatService.CreateConversationAsync(
-                companyId, currentUserId, newConversationUserId.Value);
+            var result = await WithChatServiceAsync(service => service.CreateConversationAsync(
+                companyId, currentUserId, newConversationUserId.Value));
             var existing = conversations.FirstOrDefault(item => item.OtherUserId == result.Conversation.OtherUserId);
             if (existing is null)
                 conversations.Insert(0, result.Conversation);
@@ -582,6 +699,7 @@
 
     async ValueTask IAsyncDisposable.DisposeAsync()
     {
+        isDisposed = true;
         try
         {
             UnsubscribeFromRealtimeEvents();

@@ -58,6 +58,21 @@ public sealed class ChatServiceTests
         Assert.Equal(1, notification.UnreadCount);
     }
 
+    [Theory]
+    [InlineData("\U0001F60D")]
+    [InlineData("Text \U0001F469\u200D\U0001F4BB \U0001F525")]
+    public async Task UnicodeMessage_IsPreservedInHistoryAndConversationPreview(string content)
+    {
+        await _service.SendMessageAsync(_companyId, _senderId, _receiverId, content);
+
+        var history = await _service.GetConversationAsync(_companyId, _receiverId, _senderId);
+        var conversations = await _service.GetConversationsAsync(_companyId, _receiverId);
+
+        Assert.Equal(content, Assert.Single(history.Messages).Content);
+        Assert.Equal(content, Assert.Single(conversations).LastMessagePreview);
+        Assert.Equal(content, Assert.Single(_notifier.Sent).Message.Content);
+    }
+
     [Fact]
     public async Task SendMessage_RejectsRecipientOutsideCompanyBeforeWriting()
     {
