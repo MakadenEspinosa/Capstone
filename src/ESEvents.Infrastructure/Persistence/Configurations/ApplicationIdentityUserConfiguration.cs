@@ -14,6 +14,7 @@ internal sealed class ApplicationIdentityUserConfiguration : IEntityTypeConfigur
         b.Property(u => u.LastName).HasColumnName("last_name").HasMaxLength(100).IsRequired();
         b.Property(u => u.PhoneNumber).HasColumnName("phone_number").HasMaxLength(32);
         b.Property(u => u.Bio).HasColumnName("bio").HasMaxLength(1000);
+        b.Property(u => u.ProfileImageKey).HasMaxLength(512);
         b.Property(u => u.Email).HasMaxLength(320).IsRequired();
         b.Property(u => u.NormalizedEmail).HasMaxLength(320);
         b.Property(u => u.UserName).HasMaxLength(320);

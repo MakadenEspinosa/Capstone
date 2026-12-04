@@ -18,6 +18,13 @@ public sealed class UsersController(IUserService users) : ControllerBase
         return Ok(await users.GetForCompanyAsync(requesterId, ct));
     }
 
+    [HttpGet("directory")]
+    public async Task<ActionResult<IReadOnlyList<CompanyUserDirectoryDto>>> GetDirectory(CancellationToken ct)
+    {
+        if (!TryGetUserId(out var requesterId)) return Unauthorized();
+        return Ok(await users.GetCompanyDirectoryAsync(requesterId, ct));
+    }
+
     [HttpPost]
     [AllowAnonymous]
     public async Task<ActionResult<UserDto>> Register(RegisterUserRequest request, CancellationToken ct)

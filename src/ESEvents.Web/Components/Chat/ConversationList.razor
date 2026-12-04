@@ -51,7 +51,14 @@
                     <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="w-100">
                         <!-- Avatar -->
                         <MudAvatar Size="Size.Medium" Color="Color.Primary" Class="font-weight-bold chat-user-avatar">
-                            @(conversation.OtherUserName.FirstOrDefault())
+                            @if (!string.IsNullOrWhiteSpace(conversation.OtherUserAvatarUrl))
+                            {
+                                <img src="@conversation.OtherUserAvatarUrl" alt="" class="profile-avatar-image" />
+                            }
+                            else
+                            {
+                                @(conversation.OtherUserName.FirstOrDefault())
+                            }
                         </MudAvatar>
 
                         <!-- Conversation Info -->

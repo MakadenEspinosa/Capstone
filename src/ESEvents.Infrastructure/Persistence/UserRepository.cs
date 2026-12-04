@@ -52,6 +52,7 @@ internal sealed class UserRepository(AppDbContext db) : IUserRepository
             LastName = user.Profile.LastName,
             PhoneNumber = user.Profile.PhoneNumber,
             Bio = user.Profile.Bio,
+            ProfileImageKey = user.ProfileImageKey,
             SystemRole = user.SystemRole,
             Status = user.Status,
             CreatedAtUtc = user.CreatedAtUtc,
@@ -68,6 +69,7 @@ internal sealed class UserRepository(AppDbContext db) : IUserRepository
         identityUser.LastName = user.Profile.LastName;
         identityUser.PhoneNumber = user.Profile.PhoneNumber;
         identityUser.Bio = user.Profile.Bio;
+        identityUser.ProfileImageKey = user.ProfileImageKey;
         identityUser.SystemRole = user.SystemRole;
         identityUser.Status = user.Status;
         identityUser.UpdatedAtUtc = user.UpdatedAtUtc;
@@ -91,5 +93,6 @@ internal sealed class UserRepository(AppDbContext db) : IUserRepository
         user.SystemRole,
         user.Status,
         user.CreatedAtUtc,
-        user.UpdatedAtUtc);
+        user.UpdatedAtUtc,
+        user.ProfileImageKey);
 }

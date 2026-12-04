@@ -97,6 +97,26 @@ a:hover { color: var(--link-hover); }
 .account-avatar, .profile-panel .panel-icon { background-color: #f5f4ce; color: #44410d; }
 .account-avatar { width: 34px; height: 34px; }
 .account-avatar .mud-icon-root { font-size: 1.1rem; }
+.account-avatar-image { width: 34px; height: 34px; }
+.profile-photo-avatar { width: 56px; height: 56px; }
+.users-avatar { width: 36px; height: 36px; flex: 0 0 auto; }
+.profile-avatar-image { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.profile-image-controls { display: grid; justify-items: start; gap: .25rem; margin: -1rem 0 1.25rem 4.5rem; }
+.profile-picture-manage-button { min-height: 40px; padding: .35rem 1rem; border-radius: 999px !important; font-weight: 650; text-transform: none; }
+.profile-picture-settings { display: grid; gap: 1.1rem; }
+.profile-picture-settings-preview { display: flex; align-items: center; gap: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-subtle); }
+.profile-picture-dialog-avatar { width: 64px; height: 64px; flex: 0 0 auto; }
+.mud-avatar.profile-picture-dialog-avatar { background-color: #f5f4ce; color: #44410d; }
+.profile-picture-help { color: var(--muted); }
+.profile-picture-dialog-actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.profile-picture-picker { position: relative; }
+.profile-picture-file-input { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.profile-picture-select-button { display: inline-flex; min-height: 42px; align-items: center; justify-content: center; gap: .55rem; padding: .55rem 1rem; border: 1px solid var(--brand-dark); border-radius: 9px; background: var(--brand-smoke); color: #fff; cursor: pointer; font-size: .9rem; font-weight: 650; transition: background-color .16s ease, transform .16s ease; }
+.profile-picture-select-button:hover { background: #454744; transform: translateY(-1px); }
+.profile-picture-file-input:focus-visible + .profile-picture-select-button { outline: 3px solid var(--focus-color); outline-offset: 3px; }
+.profile-picture-file-input:disabled + .profile-picture-select-button { opacity: .55; pointer-events: none; }
+.profile-picture-progress, .profile-picture-message { margin-top: .75rem; }
+.mud-avatar.profile-photo-avatar, .mud-avatar.users-avatar { background-color: #f5f4ce; color: #44410d; }
 .topbar-subtitle { margin-left: auto; color: var(--muted); font-size: .8rem; }
 .mobile-menu, .sidebar-backdrop { display: none; }
 .main-content { max-width: 1600px; margin: 0 auto; padding: 2.5rem 3rem 4rem; animation: page-enter .3s ease both; }

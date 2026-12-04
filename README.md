@@ -7,7 +7,7 @@ E-S Events is a capstone project for account management and event coordination. 
 - Register an account with an email address, name, and password.
 - Sign in and out using cookie-based authentication.
 - View and update your own profile, or permanently delete your account.
-- As an administrator, view, update, and delete user accounts.
+- Browse active members of your company; administrators can manage user details and department assignments.
 - Access user-management endpoints protected by authentication and authorization.
 - View and manage calendar events and export visible events to Word or Excel.
 - Persist application and identity data in PostgreSQL.
@@ -21,7 +21,7 @@ Newly registered accounts receive the standard `User` role. Administrator-only f
 | `/ui/login` (also `/`) | Public |
 | `/ui/register` | Public |
 | `/ui/user` | Signed-in users |
-| `/ui/users` | Administrators |
+| `/ui/users` | Signed-in company members; administrators can manage members |
 | `/ui/calendar` | Signed-in users |
 
 ### HTTP API
@@ -34,6 +34,7 @@ Newly registered accounts receive the standard `User` role. Administrator-only f
 | `GET` | `/api/auth/session` | Signed-in users |
 | `POST` | `/api/users` | Public registration |
 | `GET` | `/api/users` | Administrators |
+| `GET` | `/api/users/directory` | Active members of the caller's company; contact details and company roles only |
 | `GET` | `/api/users/{id}` | Account owner or administrator |
 | `PUT` | `/api/users/{id}` | Account owner or administrator |
 | `DELETE` | `/api/users/{id}` | Account owner or administrator |
@@ -122,6 +123,41 @@ companies are not automatically assigned an owner. A platform administrator can
 use `POST /api/companies/{companyId}/recover-owner` with `{"userId":"..."}` to
 assign an active existing member as the owner of an ownerless company. The
 request requires authentication and an antiforgery token.
+
+## Profile image storage
+
+Profile images are limited to 5 MiB and accepted as JPEG, PNG, or WebP. Images
+are served through the authenticated application, not public S3 URLs. Local
+development uses in-memory storage by default, so locally uploaded images are
+lost when the application restarts.
+
+For production, create a private S3 bucket in the application's AWS region with
+S3 Block Public Access enabled. Configure `.env.production` with
+`PROFILE_IMAGES_S3_BUCKET` and `AWS_REGION` as shown in
+`.env.production.example`. The production Compose file selects S3 and the
+application uses the EC2 instance profile; do not put AWS access keys in the
+environment file.
+
+Attach an instance role policy scoped to the image objects (replace the bucket
+name):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::YOUR_PROFILE_IMAGES_BUCKET/profile-images/*"
+    }
+  ]
+}
+```
+
+The application requests server-side AES256 encryption for uploads. Because
+the application runs in Docker on EC2, ensure the instance's IMDSv2 response
+hop limit permits containers to retrieve instance-profile credentials. No
+public bucket access or `s3:ListBucket` permission is required.
 
 ## Repository structure
 

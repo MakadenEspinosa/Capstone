@@ -41,6 +41,27 @@ public sealed class UserService(IUserRepository users, IPasswordHasher hasher, I
         return results.Select(UserDto.From).ToArray();
     }
 
+    public async Task<IReadOnlyList<CompanyUserDirectoryDto>> GetCompanyDirectoryAsync(
+        Guid requesterId, CancellationToken ct = default)
+    {
+        var company = await GetCompanyAsync(requesterId, ct);
+        var memberRoles = company.Members.ToDictionary(member => member.UserId, member => member.Role);
+        var results = await users.GetByIdsAsync(memberRoles.Keys.ToArray(), ct);
+
+        return results
+            .Where(user => user.Status == UserStatus.Active)
+            .Select(user => new CompanyUserDirectoryDto(
+                user.Id,
+                user.Email.Value,
+                user.Profile.FirstName,
+                user.Profile.LastName,
+                user.Profile.PhoneNumber,
+                memberRoles[user.Id] is ESEvents.Domain.Companies.CompanyRole.Owner or
+                    ESEvents.Domain.Companies.CompanyRole.Administrator ? "Admin" : "Member",
+                UserDto.ProfileImageUrlFor(user)))
+            .ToArray();
+    }
+
     public async Task<UserDto?> UpdateAsync(Guid id, Guid requesterId, UpdateUserRequest request, CancellationToken ct = default)
     {
         await EnsureCanManageAsync(id, requesterId, ct);
@@ -48,6 +69,40 @@ public sealed class UserService(IUserRepository users, IPasswordHasher hasher, I
         if (user is null) return null;
 
         user.UpdateProfile(UserProfile.Create(request.FirstName, request.LastName, request.PhoneNumber, request.Bio));
+        await users.UpdateAsync(user, ct);
+        await uow.SaveChangesAsync(ct);
+        return UserDto.From(user);
+    }
+
+    public async Task<string?> GetProfileImageKeyAsync(Guid id, Guid requesterId, CancellationToken ct = default)
+    {
+        if (id == requesterId)
+        {
+            if (!await companies.IsActiveUserAsync(requesterId, ct))
+                throw new UnauthorizedAccessException("An active account is required.");
+        }
+        else
+        {
+            var company = await GetCompanyAsync(requesterId, ct);
+            if (!await companies.IsMemberAsync(company.Id, id, ct))
+                throw new UnauthorizedAccessException("Profile images are limited to company members.");
+        }
+
+        return (await users.GetByIdAsync(id, ct))?.ProfileImageKey;
+    }
+
+    public async Task<UserDto?> UpdateProfileImageKeyAsync(
+        Guid id, Guid requesterId, string? profileImageKey, CancellationToken ct = default)
+    {
+        if (id != requesterId)
+            throw new UnauthorizedAccessException("Users can only change their own profile image.");
+        if (!await companies.IsActiveUserAsync(requesterId, ct))
+            throw new UnauthorizedAccessException("An active account is required.");
+
+        var user = await users.GetByIdAsync(id, ct);
+        if (user is null) return null;
+
+        user.ChangeProfileImageKey(profileImageKey);
         await users.UpdateAsync(user, ct);
         await uow.SaveChangesAsync(ct);
         return UserDto.From(user);

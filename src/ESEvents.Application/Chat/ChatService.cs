@@ -208,6 +208,7 @@ public sealed class ChatService(
             CompanyId = conversation.CompanyId,
             OtherUserId = otherUserId,
             OtherUserName = $"{otherUser.FirstName} {otherUser.LastName}".Trim(),
+            OtherUserAvatarUrl = otherUser.ProfileImageUrl,
             LastMessageAtUtc = lastMessage?.CreatedAtUtc,
             LastMessageTimestamp = timestamp,
             LastMessagePreview = lastMessage?.IsDeleted == true ? "Message deleted" : lastMessage?.Content,

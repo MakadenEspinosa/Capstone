@@ -9,65 +9,123 @@
     <div>
         <div class="page-eyebrow">WORKSPACE</div>
         <MudText Typo="Typo.h4" GutterBottom="true">Users</MudText>
-        <MudText Typo="Typo.body2" Class="page-description">Find and manage people in your company.</MudText>
+        <MudText Typo="Typo.body2" Class="page-description">
+            @(isAdministrator ? "Find and manage people in your company." : "Find contact details for people in your company.")
+        </MudText>
     </div>
 </div>
 <MudTextField T="string"
               Label="Search users"
-              Placeholder="Email or name"
+              Placeholder="Name, email, or phone"
               @bind-Value="searchText"
               Immediate="true"
               Clearable="true"
               Adornment="Adornment.Start"
               AdornmentIcon="@Icons.Material.Filled.Search"
               Class="user-search" />
-<MudText Typo="Typo.body2" Class="status-line">@filteredUsers.Count of @users.Count users</MudText>
+<MudText Typo="Typo.body2" Class="status-line">@filteredUserCount of @totalUserCount users</MudText>
 @if (!string.IsNullOrWhiteSpace(message))
 {
     <MudAlert Severity="@messageSeverity" Class="form-alert">@message</MudAlert>
 }
-<MudTable T="UserDto" Items="filteredUsers" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm" Class="users-table">
-    <HeaderContent>
-        <MudTh>Email</MudTh>
-        <MudTh>Name</MudTh>
-        <MudTh>Role / Status</MudTh>
-        <MudTh>Departments</MudTh>
-        <MudTh>Actions</MudTh>
-    </HeaderContent>
-    <RowTemplate Context="user">
-        <MudTd DataLabel="Email">@user.Email</MudTd>
-        <MudTd DataLabel="Name">
-            @if (editing?.Id == user.Id)
-            {
-                <MudTextField T="string" Label="First name" @bind-Value="editFirstName" Margin="Margin.Dense" />
-                <MudTextField T="string" Label="Last name" @bind-Value="editLastName" Margin="Margin.Dense" />
-                <MudTextField T="string" Label="Phone" @bind-Value="editPhoneNumber" Margin="Margin.Dense" />
-                <MudTextField T="string" Label="Bio" @bind-Value="editBio" Margin="Margin.Dense" />
-            }
-            else
-            {
-                @($"{user.FirstName} {user.LastName}")
-            }
-        </MudTd>
-        <MudTd DataLabel="Role / Status">@user.SystemRole / @user.Status</MudTd>
-        <MudTd DataLabel="Departments">
-            <MudButton Size="Size.Small" Color="Color.Primary" OnClick="() => ManageDepartmentsAsync(user)">
-                Manage departments
-            </MudButton>
-        </MudTd>
-        <MudTd DataLabel="Actions">
-            @if (editing?.Id == user.Id)
-            {
-                <MudButton Size="Size.Small" Color="Color.Primary" OnClick="SaveAsync">Save</MudButton>
-                <MudButton Size="Size.Small" OnClick="CancelEdit">Cancel</MudButton>
-            }
-            else
-            {
-                <MudButton Size="Size.Small" Color="Color.Primary" OnClick="() => BeginEdit(user)">Edit</MudButton>
-            }
-        </MudTd>
-    </RowTemplate>
-</MudTable>
+@if (isAdministrator)
+{
+    <MudTable T="UserDto" Items="filteredUsers" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm" Class="users-table">
+        <HeaderContent>
+            <MudTh>Email</MudTh>
+            <MudTh>Name</MudTh>
+            <MudTh>Role / Status</MudTh>
+            <MudTh>Departments</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate Context="user">
+            <MudTd DataLabel="Email">@user.Email</MudTd>
+            <MudTd DataLabel="Name">
+                @if (editing?.Id == user.Id)
+                {
+                    <MudTextField T="string" Label="First name" @bind-Value="editFirstName" Margin="Margin.Dense" />
+                    <MudTextField T="string" Label="Last name" @bind-Value="editLastName" Margin="Margin.Dense" />
+                    <MudTextField T="string" Label="Phone" @bind-Value="editPhoneNumber" Margin="Margin.Dense" />
+                    <MudTextField T="string" Label="Bio" @bind-Value="editBio" Margin="Margin.Dense" />
+                }
+                else
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudAvatar Class="users-avatar">
+                            @if (!string.IsNullOrWhiteSpace(user.ProfileImageUrl))
+                            {
+                                <img src="@user.ProfileImageUrl" alt="" class="profile-avatar-image" />
+                            }
+                            else
+                            {
+                                @($"{user.FirstName.FirstOrDefault()}{user.LastName.FirstOrDefault()}")
+                            }
+                        </MudAvatar>
+                        <span>@($"{user.FirstName} {user.LastName}")</span>
+                    </MudStack>
+                }
+            </MudTd>
+            <MudTd DataLabel="Role / Status">@user.SystemRole / @user.Status</MudTd>
+            <MudTd DataLabel="Departments">
+                <MudButton Size="Size.Small" Color="Color.Primary" OnClick="() => ManageDepartmentsAsync(user)">
+                    Manage departments
+                </MudButton>
+            </MudTd>
+            <MudTd DataLabel="Actions">
+                @if (editing?.Id == user.Id)
+                {
+                    <MudButton Size="Size.Small" Color="Color.Primary" OnClick="SaveAsync">Save</MudButton>
+                    <MudButton Size="Size.Small" OnClick="CancelEdit">Cancel</MudButton>
+                }
+                else
+                {
+                    <MudButton Size="Size.Small" Color="Color.Primary" OnClick="() => BeginEdit(user)">Edit</MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+else
+{
+    <MudTable T="CompanyUserDirectoryDto" Items="filteredDirectoryUsers" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm" Class="users-table">
+        <HeaderContent>
+            <MudTh>Name</MudTh>
+            <MudTh>Contact information</MudTh>
+            <MudTh>Role</MudTh>
+        </HeaderContent>
+        <RowTemplate Context="user">
+            <MudTd DataLabel="Name">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudAvatar Class="users-avatar">
+                        @if (!string.IsNullOrWhiteSpace(user.ProfileImageUrl))
+                        {
+                            <img src="@user.ProfileImageUrl" alt="" class="profile-avatar-image" />
+                        }
+                        else
+                        {
+                            @($"{user.FirstName.FirstOrDefault()}{user.LastName.FirstOrDefault()}")
+                        }
+                    </MudAvatar>
+                    <span>@($"{user.FirstName} {user.LastName}")</span>
+                </MudStack>
+            </MudTd>
+            <MudTd DataLabel="Contact information">
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.body2">@user.Email</MudText>
+                    @if (!string.IsNullOrWhiteSpace(user.PhoneNumber))
+                    {
+                        <MudText Typo="Typo.body2">@user.PhoneNumber</MudText>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Class="status-line">Phone not provided</MudText>
+                    }
+                </MudStack>
+            </MudTd>
+            <MudTd DataLabel="Role">@user.Role</MudTd>
+        </RowTemplate>
+    </MudTable>
+}
 
 @if (departmentUser is not null)
 {
@@ -106,6 +164,7 @@
 
 @code {
     private IReadOnlyList<UserDto> users = [];
+    private IReadOnlyList<CompanyUserDirectoryDto> directoryUsers = [];
     private IReadOnlyList<DepartmentDto> departments = [];
     private UserDto? departmentUser;
     private HashSet<Guid> selectedDepartmentIds = [];
@@ -118,15 +177,30 @@
     private string searchText = string.Empty;
     private Severity messageSeverity = Severity.Success;
     private Guid currentUserId;
+    private bool isAdministrator;
 
     private IReadOnlyList<UserDto> filteredUsers => string.IsNullOrWhiteSpace(searchText)
         ? users
         : users.Where(user =>
                 user.Email.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+                (user.PhoneNumber?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 user.FirstName.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
                 user.LastName.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
                 $"{user.FirstName} {user.LastName}".Contains(searchText, StringComparison.OrdinalIgnoreCase))
             .ToArray();
+
+    private IReadOnlyList<CompanyUserDirectoryDto> filteredDirectoryUsers => string.IsNullOrWhiteSpace(searchText)
+        ? directoryUsers
+        : directoryUsers.Where(user =>
+                user.Email.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+                (user.PhoneNumber?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                user.FirstName.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+                user.LastName.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+                $"{user.FirstName} {user.LastName}".Contains(searchText, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+    private int filteredUserCount => isAdministrator ? filteredUsers.Count : filteredDirectoryUsers.Count;
+    private int totalUserCount => isAdministrator ? users.Count : directoryUsers.Count;
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
@@ -136,23 +210,23 @@
         var state = await AuthenticationStateTask;
         Guid.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out currentUserId);
         var companies = await CompanyService.GetForUserAsync(currentUserId);
-        if (companies.Count == 1)
-            {
-                if (companies[0].CurrentUserRole is not ("Administrator" or "Owner"))
-                {
-                    message = "Company administrator access is required.";
-                    messageSeverity = Severity.Warning;
-                    return;
-                }
-                departments = await DepartmentService.GetForCompanyAsync(companies[0].Id, currentUserId);
-            }
-            else
-            {
-                message = "Join a company before managing users.";
-                messageSeverity = Severity.Warning;
-                return;
-            }
+        if (companies.Count != 1)
+        {
+            message = "Join a company to view its members.";
+            messageSeverity = Severity.Warning;
+            return;
+        }
+
+        isAdministrator = companies[0].CurrentUserRole is "Administrator" or "Owner";
+        if (isAdministrator)
+        {
+            departments = await DepartmentService.GetForCompanyAsync(companies[0].Id, currentUserId);
             await LoadUsersAsync();
+        }
+        else
+        {
+            directoryUsers = await UserService.GetCompanyDirectoryAsync(currentUserId);
+        }
     }
 
     private async Task LoadUsersAsync() => users = await UserService.GetForCompanyAsync(currentUserId);

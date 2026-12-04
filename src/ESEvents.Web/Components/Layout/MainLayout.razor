@@ -1,7 +1,11 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@using System.Security.Claims
 @inject IJSRuntime JavaScript
 @inject ILogger<MainLayout> Logger
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject ProfileImageChangedNotifier ProfileImageChanged
 
 <MudThemeProvider Theme="@theme" IsDarkMode="@isDarkMode" DefaultScrollbar="true" />
 <MudPopoverProvider />
@@ -84,7 +88,17 @@
                                    aria-pressed="@(isDarkMode ? "true" : "false")"
                                    OnClick="ToggleThemeAsync" />
                     <a class="topbar-account" href="/ui/user" aria-label="My profile">
-                        <span class="account-avatar"><MudIcon Icon="@Icons.Material.Outlined.Person" /></span>
+                        @if (!string.IsNullOrWhiteSpace(profileImageUrl))
+                        {
+                            <MudAvatar Size="Size.Small" Class="account-avatar-image">
+                                <img src="@profileImageUrl" alt="" class="profile-avatar-image"
+                                     @onerror="HandleProfileImageLoadError" />
+                            </MudAvatar>
+                        }
+                        else
+                        {
+                            <span class="account-avatar"><MudIcon Icon="@Icons.Material.Outlined.Person" /></span>
+                        }
                         <span>My profile</span>
                     </a>
                 </Authorized>
@@ -102,6 +116,9 @@
 @code {
     private bool navigationOpen;
     private bool isDarkMode;
+    private Guid currentUserId;
+    private string? profileImageUrl;
+    private string profileImageCacheKey = Guid.NewGuid().ToString("N");
 
     private readonly MudTheme theme = new()
     {
@@ -126,6 +143,16 @@
             TextSecondary = "#b8bec0"
         }
     };
+
+    protected override async Task OnInitializedAsync()
+    {
+        ProfileImageChanged.Changed += HandleProfileImageChanged;
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        if (!Guid.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out currentUserId))
+            return;
+
+        profileImageUrl = BuildProfileImageUrl();
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -159,4 +186,22 @@
 
     private void ToggleNavigation() => navigationOpen = !navigationOpen;
     private void CloseNavigation() => navigationOpen = false;
+
+    private void HandleProfileImageChanged(Guid userId)
+    {
+        if (userId != currentUserId) return;
+        _ = InvokeAsync(() =>
+        {
+            profileImageCacheKey = Guid.NewGuid().ToString("N");
+            profileImageUrl = BuildProfileImageUrl();
+            StateHasChanged();
+        });
+    }
+
+    private string BuildProfileImageUrl() =>
+        $"/api/users/{currentUserId}/profile-image?v={profileImageCacheKey}";
+
+    private void HandleProfileImageLoadError() => profileImageUrl = null;
+
+    public void Dispose() => ProfileImageChanged.Changed -= HandleProfileImageChanged;
 }

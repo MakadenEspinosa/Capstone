@@ -30,6 +30,8 @@ builder.Services.AddScoped<ESEvents.Application.Companies.ICompanyAccessRevoker,
 builder.Services.AddScoped<ISignalRService, SignalRService>();
 builder.Services.AddScoped<CircuitHandler, ChatCircuitHandler>();
 builder.Services.AddScoped<IEventExportService, EventExportService>();
+builder.Services.AddScoped<ProfileImageChangedNotifier>();
+builder.Services.AddScoped<ProfileImageUploadService>();
 
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)

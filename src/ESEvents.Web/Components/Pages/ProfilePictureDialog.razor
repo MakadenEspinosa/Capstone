@@ -1,0 +1,156 @@
+<MudDialog>
+    <DialogContent>
+        <div class="profile-picture-settings">
+            <div class="profile-picture-settings-preview">
+                <MudAvatar Size="Size.Large" Class="profile-picture-dialog-avatar">
+                    @if (!string.IsNullOrWhiteSpace(profile.ProfileImageUrl))
+                    {
+                        <img src="@profile.ProfileImageUrl" alt="Profile picture" class="profile-avatar-image" />
+                    }
+                    else
+                    {
+                        @($"{profile.FirstName.FirstOrDefault()}{profile.LastName.FirstOrDefault()}")
+                    }
+                </MudAvatar>
+                <div>
+                    <MudText Typo="Typo.subtitle1">@profile.FirstName @profile.LastName</MudText>
+                    <MudText Typo="Typo.body2" Class="page-description">
+                        @(string.IsNullOrWhiteSpace(profile.ProfileImageUrl) ? "No profile picture selected" : "Current profile picture")
+                    </MudText>
+                </div>
+            </div>
+
+            <MudText Typo="Typo.body2" Class="profile-picture-help">
+                Choose a JPEG, PNG, or WebP image up to 5 MB. Your picture updates as soon as the upload completes.
+            </MudText>
+
+            <div class="profile-picture-dialog-actions">
+                <div class="profile-picture-picker">
+                    <InputFile @key="fileInputVersion"
+                               id="profile-picture-file"
+                               class="profile-picture-file-input"
+                               OnChange="UploadProfileImageAsync"
+                               accept="image/jpeg,image/png,image/webp"
+                               disabled="@isUpdatingImage" />
+                    <label for="profile-picture-file" class="profile-picture-select-button">
+                        <MudIcon Icon="@Icons.Material.Outlined.PhotoCamera" />
+                        <span>@(string.IsNullOrWhiteSpace(profile.ProfileImageUrl) ? "Choose a picture" : "Change picture")</span>
+                    </label>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(profile.ProfileImageUrl))
+                {
+                    <MudButton Variant="Variant.Text"
+                               Color="Color.Error"
+                               StartIcon="@Icons.Material.Outlined.DeleteOutline"
+                               OnClick="RemoveProfileImageAsync"
+                               Disabled="@isUpdatingImage">
+                        Remove picture
+                    </MudButton>
+                }
+            </div>
+
+            @if (isUpdatingImage)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="profile-picture-progress" />
+            }
+
+            @if (!string.IsNullOrWhiteSpace(message))
+            {
+                <MudAlert Severity="@messageSeverity" Dense="true" Class="profile-picture-message">@message</MudAlert>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="Close" Disabled="@isUpdatingImage">Done</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public Guid UserId { get; set; }
+
+    [Parameter, EditorRequired]
+    public UserDto InitialProfile { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback<UserDto> ProfileUpdated { get; set; }
+
+    [Inject]
+    private ProfileImageUploadService ProfileImageUploads { get; set; } = default!;
+
+    [Inject]
+    private ILogger<ProfilePictureDialog> Logger { get; set; } = default!;
+
+    private UserDto profile = default!;
+    private string? message;
+    private Severity messageSeverity = Severity.Success;
+    private bool isUpdatingImage;
+    private int fileInputVersion;
+
+    protected override void OnInitialized() => profile = InitialProfile;
+
+    private async Task UploadProfileImageAsync(InputFileChangeEventArgs args)
+    {
+        if (args.FileCount == 0) return;
+        isUpdatingImage = true;
+        message = null;
+        try
+        {
+            var result = await ProfileImageUploads.UploadAsync(UserId, args.File);
+            profile = result.Profile;
+            await ProfileUpdated.InvokeAsync(profile);
+            message = result.PreviousImageCleanupFailed
+                ? "Picture updated, but the previous image could not be removed from storage."
+                : "Profile picture updated.";
+            messageSeverity = result.PreviousImageCleanupFailed ? Severity.Warning : Severity.Success;
+        }
+        catch (InvalidDataException exception)
+        {
+            message = exception.Message;
+            messageSeverity = Severity.Error;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not update profile picture for user {UserId}", UserId);
+            message = "Could not update your profile picture. Please try again.";
+            messageSeverity = Severity.Error;
+        }
+        finally
+        {
+            fileInputVersion++;
+            isUpdatingImage = false;
+        }
+    }
+
+    private async Task RemoveProfileImageAsync()
+    {
+        isUpdatingImage = true;
+        message = null;
+        try
+        {
+            var result = await ProfileImageUploads.RemoveAsync(UserId);
+            profile = result.Profile;
+            await ProfileUpdated.InvokeAsync(profile);
+            message = result.PreviousImageCleanupFailed
+                ? "Picture removed, but the stored image could not be deleted."
+                : "Profile picture removed.";
+            messageSeverity = result.PreviousImageCleanupFailed ? Severity.Warning : Severity.Success;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not remove profile picture for user {UserId}", UserId);
+            message = "Could not remove your profile picture. Please try again.";
+            messageSeverity = Severity.Error;
+        }
+        finally
+        {
+            isUpdatingImage = false;
+        }
+    }
+
+    private void Close() => MudDialog.Close();
+}

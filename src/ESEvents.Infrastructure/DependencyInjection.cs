@@ -12,6 +12,9 @@ using ESEvents.Infrastructure.Persistence.Cassandra;
 using ESEvents.Infrastructure.Persistence.Chat;
 using ESEvents.Infrastructure.Persistence.Companies;
 using ESEvents.Infrastructure.Security;
+using ESEvents.Infrastructure.Storage;
+using Amazon;
+using Amazon.S3;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -50,6 +53,27 @@ public static class DependencyInjection
         services.AddScoped<IEmailSender, SmtpEmailSender>();
         services.AddHostedService<OutboxProcessor>();
         services.AddScoped<IPasswordHasher, IdentityPasswordHasher>();
+        services.Configure<ProfileImageStorageOptions>(config.GetSection("ProfileImages"));
+        var imageProvider = config["ProfileImages:Provider"] ?? "InMemory";
+        if (imageProvider.Equals("S3", StringComparison.OrdinalIgnoreCase))
+        {
+            var bucketName = config["ProfileImages:BucketName"];
+            var regionName = config["ProfileImages:Region"];
+            if (string.IsNullOrWhiteSpace(bucketName) || string.IsNullOrWhiteSpace(regionName))
+                throw new InvalidOperationException("S3 profile image storage requires a bucket name and region.");
+
+            services.AddSingleton<IAmazonS3>(_ =>
+                new AmazonS3Client(RegionEndpoint.GetBySystemName(regionName)));
+            services.AddSingleton<IProfileImageStorage, S3ProfileImageStorage>();
+        }
+        else if (imageProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IProfileImageStorage, InMemoryProfileImageStorage>();
+        }
+        else
+        {
+            throw new InvalidOperationException($"Unsupported profile image storage provider '{imageProvider}'.");
+        }
         
         // Add Cassandra services for chat logs
         services.AddSingleton<CassandraSessionFactory>();

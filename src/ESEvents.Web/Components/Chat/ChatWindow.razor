@@ -5,7 +5,14 @@
     <!-- Chat Header -->
     <MudStack Class="chat-header pa-4 bb-1" Row="true" AlignItems="AlignItems.Center" Spacing="2">
         <MudAvatar Size="Size.Medium" Color="Color.Primary" Class="font-weight-bold chat-user-avatar">
-            @(Conversation?.OtherUserName.FirstOrDefault())
+            @if (!string.IsNullOrWhiteSpace(Conversation?.OtherUserAvatarUrl))
+            {
+                <img src="@Conversation.OtherUserAvatarUrl" alt="" class="profile-avatar-image" />
+            }
+            else
+            {
+                @(Conversation?.OtherUserName.FirstOrDefault())
+            }
         </MudAvatar>
 
         <MudStack Spacing="0" Style="flex: 1;">

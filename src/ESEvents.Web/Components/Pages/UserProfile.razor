@@ -5,6 +5,7 @@
 @inject ESEvents.Application.Companies.ICompanyService CompanyService
 @inject IJSRuntime JavaScript
 @inject NavigationManager Navigation
+@inject IDialogService DialogService
 
 <PageTitle>My profile | E-S Events</PageTitle>
 <div class="page-heading">
@@ -22,11 +23,29 @@ else
 {
     <MudPaper Class="page-panel profile-panel" Elevation="1">
         <div class="panel-heading">
-            <div class="panel-icon"><MudIcon Icon="@Icons.Material.Outlined.PersonOutline" /></div>
+            <MudAvatar Size="Size.Large" Class="profile-photo-avatar">
+                @if (!string.IsNullOrWhiteSpace(profile.ProfileImageUrl))
+                {
+                    <img src="@profile.ProfileImageUrl" alt="Profile picture" class="profile-avatar-image" />
+                }
+                else
+                {
+                    @($"{profile.FirstName.FirstOrDefault()}{profile.LastName.FirstOrDefault()}")
+                }
+            </MudAvatar>
             <div>
                 <MudText Typo="Typo.h6">@profile.FirstName @profile.LastName</MudText>
                 <MudText Typo="Typo.body2" Class="page-description">Your account details</MudText>
             </div>
+        </div>
+        <div class="profile-image-controls">
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Outlined.PhotoCamera"
+                       Class="profile-picture-manage-button"
+                       OnClick="ManageProfilePictureAsync">
+                Manage profile picture
+            </MudButton>
         </div>
         <MudText Typo="Typo.subtitle1">@profile.Email</MudText>
         <MudText Typo="Typo.body2" Class="status-line">@profile.SystemRole · @profile.Status</MudText>
@@ -104,6 +123,29 @@ else
             messageSeverity = Severity.Error;
         }
     }
+
+    private async Task ManageProfilePictureAsync()
+    {
+        if (profile is null) return;
+
+        var parameters = new DialogParameters<ProfilePictureDialog>
+        {
+            { dialog => dialog.UserId, userId },
+            { dialog => dialog.InitialProfile, profile },
+            { dialog => dialog.ProfileUpdated, EventCallback.Factory.Create<UserDto>(this, UpdateProfile) }
+        };
+        var options = new DialogOptions
+        {
+            CloseButton = true,
+            CloseOnEscapeKey = true,
+            FullWidth = true,
+            MaxWidth = MaxWidth.Small
+        };
+
+        await DialogService.ShowAsync<ProfilePictureDialog>("Manage profile picture", parameters, options);
+    }
+
+    private void UpdateProfile(UserDto updatedProfile) => profile = updatedProfile;
 
     private async Task DeleteAccountAsync()
     {

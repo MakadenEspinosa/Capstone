@@ -32,8 +32,9 @@ internal sealed class CompanyRepository(AppDbContext db) : ICompanyRepository
             .ToArrayAsync(ct);
 
     public async Task<IReadOnlyList<CompanyMemberDto>> GetActiveMembersAsync(
-        Guid companyId, Guid excludedUserId, CancellationToken ct = default) =>
-        await db.Set<CompanyMember>()
+        Guid companyId, Guid excludedUserId, CancellationToken ct = default)
+    {
+        var users = await db.Set<CompanyMember>()
             .Where(member => member.CompanyId == companyId && member.UserId != excludedUserId)
             .Join(db.Users.Where(user => user.Status == UserStatus.Active),
                 member => member.UserId,
@@ -41,8 +42,17 @@ internal sealed class CompanyRepository(AppDbContext db) : ICompanyRepository
                 (_, user) => user)
             .OrderBy(user => user.LastName)
             .ThenBy(user => user.FirstName)
-            .Select(user => new CompanyMemberDto(user.Id, user.FirstName, user.LastName))
+            .Select(user => new { user.Id, user.FirstName, user.LastName, user.ProfileImageKey, user.UpdatedAtUtc })
             .ToArrayAsync(ct);
+
+        return users.Select(user => new CompanyMemberDto(
+            user.Id,
+            user.FirstName,
+            user.LastName,
+            user.ProfileImageKey is null
+                ? null
+                : $"/api/users/{user.Id}/profile-image?v={user.UpdatedAtUtc?.Ticks ?? 0}")).ToArray();
+    }
 
     public Task<bool> IsMemberAsync(Guid companyId, Guid userId, CancellationToken ct = default) =>
         db.Set<CompanyMember>().AnyAsync(member =>

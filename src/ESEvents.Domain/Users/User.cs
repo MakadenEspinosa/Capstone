@@ -7,6 +7,7 @@ public sealed class User : Entity
     public Email Email { get; private set; }
     public string PasswordHash { get; private set; }
     public UserProfile Profile { get; private set; }
+    public string? ProfileImageKey { get; private set; }
     public SystemRole SystemRole { get; private set; }
     public UserStatus Status { get; private set; }
 
@@ -35,11 +36,13 @@ public sealed class User : Entity
         SystemRole systemRole,
         UserStatus status,
         DateTime createdAtUtc,
-        DateTime? updatedAtUtc)
+        DateTime? updatedAtUtc,
+        string? profileImageKey = null)
     {
         var user = new User(email, passwordHash, profile, systemRole)
         {
             Id = id,
+            ProfileImageKey = profileImageKey,
             Status = status,
             CreatedAtUtc = createdAtUtc,
             UpdatedAtUtc = updatedAtUtc
@@ -53,6 +56,17 @@ public sealed class User : Entity
     {
         EnsureNotRemoved();
         Profile = profile;
+        Touch();
+    }
+
+    public void ChangeProfileImageKey(string? profileImageKey)
+    {
+        EnsureNotRemoved();
+        if (profileImageKey is not null &&
+            (string.IsNullOrWhiteSpace(profileImageKey) || profileImageKey.Length > 512))
+            throw new DomainException("Profile image key is invalid.");
+
+        ProfileImageKey = profileImageKey;
         Touch();
     }
 

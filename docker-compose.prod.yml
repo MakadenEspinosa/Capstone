@@ -63,6 +63,9 @@ services:
       Email__FromName: E-S Events
       Cassandra__ContactPoints__0: cassandra
       Cassandra__Port: "9042"
+      ProfileImages__Provider: S3
+      ProfileImages__BucketName: ${PROFILE_IMAGES_S3_BUCKET:?Set PROFILE_IMAGES_S3_BUCKET in .env.production}
+      ProfileImages__Region: ${AWS_REGION:?Set AWS_REGION in .env.production}
       ForwardedHeaders__KnownProxies__0: 172.30.0.10
     depends_on:
       postgresql:
