@@ -28,6 +28,20 @@ public sealed class SignalRServiceTests
     }
 
     [Fact]
+    public async Task Dispose_ReleasesSubscriptionWithoutNotifyingScopeBoundSubscribers()
+    {
+        var (service, userId, companyId) = CreateService();
+        var stateChanges = new List<bool>();
+        service.OnConnectionStateChanged += stateChanges.Add;
+        await service.ConnectAsync(userId, companyId);
+
+        await service.DisposeAsync();
+
+        Assert.False(service.IsConnected);
+        Assert.Equal([true], stateChanges);
+    }
+
+    [Fact]
     public async Task CircuitReconnect_DoesNotRestoreAfterChatWasExplicitlyDisconnected()
     {
         var (service, userId, companyId) = CreateService();

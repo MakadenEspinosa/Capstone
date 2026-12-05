@@ -45,6 +45,10 @@ Edit `.env.production` on the instance:
 - Set `SES_SMTP_USERNAME` and `SES_SMTP_PASSWORD` to **SES SMTP credentials**,
   not AWS console credentials or ordinary IAM access keys.
 - Keep the SMTP host for `us-east-2`: `email-smtp.us-east-2.amazonaws.com`.
+- Set `AWS_REGION` and `PROFILE_IMAGES_S3_BUCKET` for a private profile-image
+  bucket, and attach an EC2 instance role with access to that bucket. Follow
+  the [profile image storage instructions](README.md#profile-image-storage),
+  including the IMDSv2 container hop-limit requirement.
 
 Keep `.env.production` private and do not commit it. The sender address is
 `no-reply@esevents.net`; the domain identity must be verified in the same SES
@@ -75,8 +79,12 @@ docker compose --env-file .env.production -f docker-compose.prod.yml ps
 
 The web app applies PostgreSQL migrations on startup and initializes the
 Cassandra schema. Database files and ASP.NET Core data-protection keys use
-persistent Docker volumes. Back up the EC2 volume (or create EBS snapshots)
-before important demos; a single instance has no automatic failover.
+persistent Docker volumes. Before deploying a version with migrations, confirm
+that a recent backup is complete and have a tested, isolated restore plan.
+EBS snapshots are crash-consistent, do not include S3 objects, and restoring
+the whole volume also rolls back other data written since the snapshot. Do not
+restore over the production volume as a test. A single instance has no
+automatic failover.
 
 ## Verify the deployment
 

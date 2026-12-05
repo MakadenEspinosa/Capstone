@@ -154,6 +154,10 @@ public sealed class SignalRService(
     public async ValueTask DisposeAsync()
     {
         logger.LogDebug("Disposing chat circuit for user {UserId}", _userId);
+        // The owning DI scope is being torn down, so subscribers (components, snackbars) can no
+        // longer resolve services; release the subscription without raising state changes.
+        _reconnectOnCircuitUp = false;
+        OnConnectionStateChanged = null;
         await DisconnectAsync();
     }
 }

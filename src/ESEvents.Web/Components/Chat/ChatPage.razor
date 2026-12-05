@@ -288,8 +288,10 @@
                 // Don't throw - allow user to view chat UI even if initial load fails
             }
             
-            // Initialize SignalR connection in background (don't block on failure)
-            await ConnectToCompanyAsync();
+            // Prerendered instances are discarded with the HTTP request scope; only the
+            // interactive circuit should join realtime chat.
+            if (RendererInfo.IsInteractive)
+                await ConnectToCompanyAsync();
             
             Logger.LogInformation($"ChatPage initialized for user {currentUserId}");
         }
@@ -448,6 +450,7 @@
     // Registry callbacks run on the sender's circuit thread; marshal onto this circuit's dispatcher.
     private void RunOnCircuit(Action action) => _ = InvokeAsync(() =>
     {
+        if (isDisposed) return;
         try
         {
             action();
