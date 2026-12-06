@@ -18,6 +18,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<Conversation> ChatConversations => Set<Conversation>();
+    public DbSet<ChatReport> ChatReports => Set<ChatReport>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default)

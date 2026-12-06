@@ -32,6 +32,38 @@ public sealed class ChatService(
         return await companies.GetMembersAsync(companyId, userId, cancellationToken);
     }
 
+    public async Task CloseConversationAsync(
+        Guid companyId, Guid userId, Guid otherUserId, CancellationToken cancellationToken = default)
+    {
+        var conversation = await GetParticipantConversationAsync(companyId, userId, otherUserId, cancellationToken);
+        conversation.Archive(userId);
+        await conversations.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task SetConversationMutedAsync(
+        Guid companyId, Guid userId, Guid otherUserId, bool muted, CancellationToken cancellationToken = default)
+    {
+        var conversation = await GetParticipantConversationAsync(companyId, userId, otherUserId, cancellationToken);
+        conversation.SetMuted(userId, muted);
+        await conversations.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<ConversationDto> GetConversationDetailsAsync(
+        Guid companyId, Guid userId, Guid otherUserId, CancellationToken cancellationToken = default)
+    {
+        var conversation = await GetParticipantConversationAsync(companyId, userId, otherUserId, cancellationToken);
+        return await ToConversationDtoAsync(conversation, userId, cancellationToken);
+    }
+
+    private async Task<Conversation> GetParticipantConversationAsync(
+        Guid companyId, Guid userId, Guid otherUserId, CancellationToken ct)
+    {
+        await EnsureParticipantsAsync(companyId, userId, otherUserId, ct);
+        var (user1, user2) = Normalize(userId, otherUserId);
+        return await conversations.GetAsync(companyId, user1, user2, ct)
+            ?? throw new KeyNotFoundException("Conversation was not found.");
+    }
+
     public async Task<ChatMessageDto> SendMessageAsync(
         Guid companyId,
         Guid senderId,
@@ -213,7 +245,8 @@ public sealed class ChatService(
             LastMessageTimestamp = timestamp,
             LastMessagePreview = lastMessage?.IsDeleted == true ? "Message deleted" : lastMessage?.Content,
             UnreadCount = unreadCount,
-            IsArchived = conversation.IsArchived(userId)
+            IsArchived = conversation.IsArchived(userId),
+            IsMuted = conversation.IsMuted(userId)
         };
     }
 
@@ -226,6 +259,7 @@ public sealed class ChatService(
         ReceiverId = message.ReceiverId,
         Content = message.Content,
         CreatedAtUtc = message.CreatedAtUtc,
+        MessageTimestamp = message.MessageTimestamp,
         IsRead = message.IsRead,
         ReadAtUtc = message.ReadAtUtc,
         IsDeleted = message.IsDeleted

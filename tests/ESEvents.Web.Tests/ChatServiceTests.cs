@@ -96,6 +96,42 @@ public sealed class ChatServiceTests
         Assert.Equal((_companyId, _receiverId, _senderId), Assert.Single(_notifier.Read));
     }
 
+    [Fact]
+    public async Task Close_IsPersonal_AndNewMessageReopensWithHistory()
+    {
+        await _service.SendMessageAsync(_companyId, _senderId, _receiverId, "Before closing");
+        await _service.CloseConversationAsync(_companyId, _senderId, _receiverId);
+        Assert.Empty(await _service.GetConversationsAsync(_companyId, _senderId));
+        Assert.Single(await _service.GetConversationsAsync(_companyId, _receiverId));
+
+        await _service.SendMessageAsync(_companyId, _receiverId, _senderId, "After closing");
+        Assert.Single(await _service.GetConversationsAsync(_companyId, _senderId));
+        Assert.Equal(2, (await _service.GetConversationAsync(_companyId, _senderId, _receiverId)).Messages.Count);
+    }
+
+    [Fact]
+    public async Task Mute_IsPersonalAndPersistsAcrossClosingAndReopening()
+    {
+        await _service.CreateConversationAsync(_companyId, _senderId, _receiverId);
+        await _service.SetConversationMutedAsync(_companyId, _senderId, _receiverId, true);
+        await _service.CloseConversationAsync(_companyId, _senderId, _receiverId);
+        await _service.SendMessageAsync(_companyId, _receiverId, _senderId, "Hello");
+        Assert.True(Assert.Single(await _service.GetConversationsAsync(_companyId, _senderId)).IsMuted);
+        Assert.False(Assert.Single(await _service.GetConversationsAsync(_companyId, _receiverId)).IsMuted);
+        await _service.SetConversationMutedAsync(_companyId, _senderId, _receiverId, false);
+        Assert.False(Assert.Single(await _service.GetConversationsAsync(_companyId, _senderId)).IsMuted);
+    }
+
+    [Fact]
+    public async Task ConversationSettings_RejectUsersOutsideCompany()
+    {
+        var outsider = Guid.NewGuid();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            _service.CloseConversationAsync(_companyId, outsider, _senderId));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            _service.SetConversationMutedAsync(_companyId, outsider, _senderId, true));
+    }
+
     private sealed class FakeCompanyService(Guid companyId, params Guid[] members) : ICompanyService
     {
         public Task<CompanyDto> JoinAsync(string code, Guid userId, CancellationToken ct = default) => throw new NotSupportedException();
@@ -148,6 +184,13 @@ public sealed class ChatServiceTests
     private sealed class FakeChatRepository : IChatRepository
     {
         public List<ChatMessage> Store { get; } = [];
+
+        public Task<ChatMessage?> GetMessageAsync(Guid companyId, Guid userId1, Guid userId2,
+            long timestamp, Guid messageId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Store.FirstOrDefault(message => message.CompanyId == companyId &&
+                ((message.SenderId == userId1 && message.ReceiverId == userId2) ||
+                 (message.SenderId == userId2 && message.ReceiverId == userId1)) &&
+                message.MessageTimestamp == timestamp && message.Id == messageId));
 
         public Task SaveMessageAsync(ChatMessage message, CancellationToken ct = default)
         {

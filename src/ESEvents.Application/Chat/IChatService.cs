@@ -14,6 +14,10 @@ public interface IChatService
     Task<IReadOnlyList<CompanyMemberDto>> GetCompanyMembersAsync(
         Guid companyId, Guid userId, CancellationToken cancellationToken = default);
 
+    Task CloseConversationAsync(Guid companyId, Guid userId, Guid otherUserId, CancellationToken cancellationToken = default);
+    Task SetConversationMutedAsync(Guid companyId, Guid userId, Guid otherUserId, bool muted, CancellationToken cancellationToken = default);
+    Task<ConversationDto> GetConversationDetailsAsync(Guid companyId, Guid userId, Guid otherUserId, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Sends a message from one user to another.
     /// Validates permissions, creates domain entity, persists to repository.

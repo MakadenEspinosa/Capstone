@@ -51,6 +51,9 @@ public class Conversation : Entity
     /// </summary>
     public bool IsArchivedByUser2 { get; private set; }
 
+    public bool IsMutedByUser1 { get; private set; }
+    public bool IsMutedByUser2 { get; private set; }
+
     // Private ctor for EF/serialization
     private Conversation() { }
 
@@ -177,4 +180,16 @@ public class Conversation : Entity
     /// Checks if this conversation is archived for a specific user.
     /// </summary>
     public bool IsArchived(Guid userId) => userId == UserId1 ? IsArchivedByUser1 : IsArchivedByUser2;
+
+    public void SetMuted(Guid userId, bool muted)
+    {
+        if (userId == UserId1) IsMutedByUser1 = muted;
+        else if (userId == UserId2) IsMutedByUser2 = muted;
+        else throw new ArgumentException("User is not a conversation participant.", nameof(userId));
+        Touch();
+    }
+
+    public bool IsMuted(Guid userId) => userId == UserId1 ? IsMutedByUser1
+        : userId == UserId2 ? IsMutedByUser2
+        : throw new ArgumentException("User is not a conversation participant.", nameof(userId));
 }

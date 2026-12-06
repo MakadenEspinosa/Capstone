@@ -27,7 +27,13 @@
         <!-- Header Actions -->
         <MudIconButton Icon="@Icons.Material.Filled.Call" Color="Color.Default" Size="Size.Small" />
         <MudIconButton Icon="@Icons.Material.Filled.VideoCall" Color="Color.Default" Size="Size.Small" />
-        <MudIconButton Icon="@Icons.Material.Filled.MoreVert" Color="Color.Default" Size="Size.Small" />
+        <MudMenu Icon="@Icons.Material.Filled.MoreVert" AriaLabel="Conversation options" Size="Size.Small">
+            <MudMenuItem OnClick="() => OnMuteChanged.InvokeAsync(!Conversation.IsMuted)">
+                @(Conversation.IsMuted ? "Unmute future alerts" : "Mute future alerts")
+            </MudMenuItem>
+            <MudMenuItem OnClick="() => OnClose.InvokeAsync()">Close conversation</MudMenuItem>
+            <MudMenuItem OnClick="() => OnReport.InvokeAsync()">Report conversation</MudMenuItem>
+        </MudMenu>
     </MudStack>
 
     <!-- Messages Container -->
@@ -76,6 +82,12 @@
             @foreach (var message in Messages)
             {
                 <div Class="@GetMessageContainerClass(message)">
+                    @if (IsReporting && !message.IsDeleted)
+                    {
+                        <MudCheckBox T="bool" Value="@SelectedReportMessages.Contains(message.Id)"
+                                     ValueChanged="@(value => OnReportSelectionChanged.InvokeAsync((message.Id, value)))"
+                                     aria-label="Select message for report" />
+                    }
                     <div Class="@GetMessageBubbleClass(message)">
                         <!-- Message Content -->
                         <MudText Typo="Typo.body2" Class="message-content">
@@ -128,6 +140,24 @@
 
     [Parameter]
     public EventCallback OnLoadMore { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnMuteChanged { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback OnReport { get; set; }
+
+    [Parameter]
+    public bool IsReporting { get; set; }
+
+    [Parameter]
+    public IReadOnlySet<Guid> SelectedReportMessages { get; set; } = new HashSet<Guid>();
+
+    [Parameter]
+    public EventCallback<(Guid Id, bool Selected)> OnReportSelectionChanged { get; set; }
 
     [Parameter]
     public Guid CurrentUserId { get; set; }

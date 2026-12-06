@@ -12,6 +12,7 @@ public class ChatMessageDto
     public Guid ReceiverId { get; set; }
     public string Content { get; set; } = string.Empty;
     public DateTime CreatedAtUtc { get; set; }
+    public long MessageTimestamp { get; set; }
     public bool IsRead { get; set; }
     public DateTime? ReadAtUtc { get; set; }
     public bool IsDeleted { get; set; }
@@ -62,6 +63,7 @@ public class ConversationDto
     public string? LastMessagePreview { get; set; }
     public int UnreadCount { get; set; }
     public bool IsArchived { get; set; }
+    public bool IsMuted { get; set; }
     public bool IsOnline { get; set; }
 }
 

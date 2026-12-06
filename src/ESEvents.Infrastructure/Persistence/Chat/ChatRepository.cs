@@ -12,6 +12,23 @@ public sealed class ChatRepository(
 {
     private const int MessageTtlSeconds = 2_592_000;
 
+    public async Task<ChatMessage?> GetMessageAsync(Guid companyId, Guid userId1, Guid userId2,
+        long timestamp, Guid messageId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var session = await sessionFactory.GetSessionAsync();
+        var (user1, user2) = Normalize(userId1, userId2);
+        var statement = new SimpleStatement(
+            @"SELECT * FROM chat_logs.messages_by_conversation
+              WHERE company_id = ? AND user_id_1 = ? AND user_id_2 = ?
+                AND message_timestamp = ? AND message_id = ?",
+            companyId, user1, user2, timestamp, messageId);
+        statement.SetConsistencyLevel(ConsistencyLevel.LocalQuorum);
+        var result = await session.ExecuteAsync(statement);
+        var row = result.FirstOrDefault();
+        return row is null ? null : MapConversationMessage(row);
+    }
+
     public async Task SaveMessageAsync(ChatMessage message, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

@@ -209,6 +209,9 @@ a:hover { color: var(--link-hover); }
 .conversation-list-content { height: 100%; }
 .chat-window-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .chat-window-content .chat-window-container { flex: 1; min-height: 0; }
+.chat-report-active { overflow-y: auto; }
+.chat-report-active .chat-window-container { flex: 0 0 300px; }
+.chat-report-form { flex: 0 0 auto; }
 .mobile-chat-back { display: none !important; }
 
 .mud-button-root, .mud-icon-button, .mud-paper, .mud-table-row { transition: background-color .18s ease, box-shadow .18s ease, border-color .18s ease; }

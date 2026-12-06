@@ -104,6 +104,21 @@ The supplied Compose deployment runs one web application instance; do not
 scale it horizontally without adding and validating distributed SignalR
 messaging and access revocation.
 
+In a one-to-one chat, the conversation menu can close the conversation for the
+current user without deleting messages. A new message or starting the chat
+again reopens it; history remains subject to the 30-day message retention.
+Mute is a saved per-user preference for future chat alerts. Chat currently has
+no push or sound alerts, so mute does not suppress messages or unread badges.
+
+Users can report a conversation by selecting up to 50 available messages and
+providing a description. Company owners and administrators can review reports
+in Chat, except that a reported administrator cannot view or resolve a report
+about themselves. There is no email notification; if no eligible administrator
+exists, the report waits for one. The selected excerpts are copied to PostgreSQL
+and remain available until an eligible administrator resolves and deletes the
+report, even after the original chat messages expire. Database backups may retain
+deleted reports until those backups expire.
+
 For isolated local testing, `docker compose -f docker-compose.isolation-test.yml
 up -d --build` starts a separate application at `http://localhost:18080`, with
 its own PostgreSQL, Cassandra, and mail catcher. It uses separate Docker volumes

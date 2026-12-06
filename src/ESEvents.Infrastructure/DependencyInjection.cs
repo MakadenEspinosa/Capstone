@@ -84,6 +84,7 @@ public static class DependencyInjection
         // Register Chat repository
         services.AddScoped<IChatRepository, ChatRepository>();
         services.AddScoped<IChatConversationRepository, ChatConversationRepository>();
+        services.AddScoped<IChatReportRepository, ChatReportRepository>();
         services.AddScoped<ICompanyRepository, CompanyRepository>();
         
         return services;

@@ -8,6 +8,9 @@ namespace ESEvents.Application.Chat;
 /// </summary>
 public interface IChatRepository
 {
+    Task<ChatMessage?> GetMessageAsync(Guid companyId, Guid userId1, Guid userId2,
+        long timestamp, Guid messageId, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Saves a new message to all three Cassandra tables atomically.
     /// Ensures consistency across denormalized tables.

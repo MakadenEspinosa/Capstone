@@ -41,6 +41,11 @@
             <MudText Typo="Typo.subtitle1">@availableCompanies[0].Name</MudText>
         }
 
+        @if (availableCompanies.Count == 1 && availableCompanies[0].CurrentUserRole is "Administrator" or "Owner")
+        {
+            <MudButton Variant="Variant.Outlined" OnClick="ToggleReportsAsync">Chat reports</MudButton>
+        }
+
         @if (isCreatingConversation)
         {
             @if (companyMembers.Count > 0)
@@ -73,6 +78,36 @@
         </MudAlert>
     }
 
+    @if (showReports)
+    {
+        <MudPaper Class="page-panel mb-4" Elevation="1">
+            <MudText Typo="Typo.h6">Open chat reports</MudText>
+            <MudText Typo="Typo.body2">Reports about you are not shown. Resolving a report deletes its saved description and excerpts from the application.</MudText>
+            @if (reportsLoading)
+            {
+                <MudProgressLinear Indeterminate="true" />
+            }
+            else if (chatReports.Count == 0)
+            {
+                <MudText>No open reports available to you.</MudText>
+            }
+            @foreach (var report in chatReports)
+            {
+                <MudPaper Class="pa-3 mt-3" Outlined="true" @key="report.Id">
+                    <MudText><strong>@report.ReporterName</strong> reported <strong>@report.ReportedUserName</strong></MudText>
+                    <MudText Typo="Typo.caption">Reported @report.CreatedAtUtc.ToString("u")</MudText>
+                    <MudText>@report.Description</MudText>
+                    @foreach (var excerpt in report.Excerpts)
+                    {
+                        <MudText Class="mt-2"><strong>@(excerpt.SenderId == report.ReporterId ? report.ReporterName : report.ReportedUserName):</strong> @excerpt.Content</MudText>
+                        <MudText Typo="Typo.caption">@excerpt.CreatedAtUtc.ToString("u")</MudText>
+                    }
+                    <MudButton Color="Color.Primary" OnClick="() => ResolveReportAsync(report)">Resolve and delete report</MudButton>
+                </MudPaper>
+            }
+        </MudPaper>
+    }
+
     <MudGrid Spacing="2" Class="@($"chat-page {(mobileChatOpen ? "mobile-chat-open" : "")}")">
         <!-- Conversation List Panel -->
         <MudItem xs="12" sm="12" md="4" Class="conversation-panel">
@@ -102,7 +137,7 @@
             }
             else
             {
-                <div class="chat-window-content" @ref="chatHeading" tabindex="-1" role="region"
+                <div class="@($"chat-window-content {(isReporting ? "chat-report-active" : "")}")" @ref="chatHeading" tabindex="-1" role="region"
                      aria-label="@($"Conversation with {selectedConversation.OtherUserName}")">
                     <MudButton Class="mobile-chat-back" StartIcon="@Icons.Material.Filled.ArrowBack"
                                OnClick="BackToConversations">
@@ -115,7 +150,25 @@
                         BrowserTimeZone="browserTimeZone"
                         IsLoading="isLoadingMessages"
                         OnLoadMore="LoadMoreMessagesAsync"
+                        OnMuteChanged="SetMuteAsync"
+                        OnClose="CloseConversationAsync"
+                        OnReport="StartReport"
+                        IsReporting="isReporting"
+                        SelectedReportMessages="selectedReportMessages"
+                        OnReportSelectionChanged="SetReportSelection"
                         CurrentUserId="currentUserId" />
+
+                    @if (isReporting)
+                    {
+                        <MudPaper Class="chat-report-form pa-3" Outlined="true">
+                            <MudText Typo="Typo.subtitle1">Report this conversation</MudText>
+                            <MudText Typo="Typo.body2">Select up to 50 messages above. Your description and selected messages are shared with eligible company administrators, not the person reported. Reports remain until resolved, even if the original messages expire.</MudText>
+                            <MudText Typo="Typo.body2">If no eligible administrator is available, the report will wait until one is appointed.</MudText>
+                            <MudTextField T="string" Label="What happened?" @bind-Value="reportDescription" MaxLength="2000" Lines="3" />
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@reportBusy" OnClick="SubmitReportAsync">Submit report</MudButton>
+                            <MudButton Disabled="@reportBusy" OnClick="CancelReport">Cancel</MudButton>
+                        </MudPaper>
+                    }
 
                     <MessageInput
                         OnSendMessage="SendMessageAsync"
@@ -181,6 +234,13 @@
     private bool mobileChatOpen;
     private bool focusMobileChat;
     private bool focusMobileConversations;
+    private bool isReporting;
+    private bool reportBusy;
+    private bool showReports;
+    private bool reportsLoading;
+    private string reportDescription = string.Empty;
+    private readonly HashSet<Guid> selectedReportMessages = [];
+    private List<ChatReportDto> chatReports = [];
     private ElementReference chatHeading;
     private ElementReference conversationListHeading;
     private long? messagePageToken = null;
@@ -326,6 +386,7 @@
     {
         try
         {
+            CancelReport();
             selectedConversation = conversation;
             mobileChatOpen = true;
             focusMobileChat = true;
@@ -346,6 +407,151 @@
         {
             Logger.LogError(ex, "Error selecting conversation");
             Snackbar.Add("Failed to load conversation", Severity.Error);
+        }
+    }
+
+    private void StartReport()
+    {
+        CancelReport();
+        isReporting = true;
+    }
+
+    private void CancelReport()
+    {
+        isReporting = false;
+        selectedReportMessages.Clear();
+        reportDescription = string.Empty;
+    }
+
+    private void SetReportSelection((Guid Id, bool Selected) selection)
+    {
+        if (selection.Selected) selectedReportMessages.Add(selection.Id);
+        else selectedReportMessages.Remove(selection.Id);
+    }
+
+    private async Task SubmitReportAsync()
+    {
+        var conversation = selectedConversation;
+        if (conversation is null || reportBusy) return;
+        var selected = messages.Where(message => selectedReportMessages.Contains(message.Id))
+            .Select(message => new ReportMessageSelection(message.Id, message.MessageTimestamp)).ToArray();
+        if (selected.Length is < 1 or > 50 || string.IsNullOrWhiteSpace(reportDescription))
+        {
+            Snackbar.Add("Select 1 to 50 messages and describe what happened.", Severity.Warning);
+            return;
+        }
+        reportBusy = true;
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var service = scope.ServiceProvider.GetRequiredService<IChatReportService>();
+            await service.SubmitAsync(companyId, currentUserId, conversation.OtherUserId, reportDescription, selected);
+            CancelReport();
+            Snackbar.Add("Report submitted to eligible company administrators.", Severity.Success);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not submit chat report");
+            Snackbar.Add("Could not submit the report. Check that the selected messages are still available and try again.", Severity.Error);
+        }
+        finally { reportBusy = false; }
+    }
+
+    private async Task ToggleReportsAsync()
+    {
+        showReports = !showReports;
+        if (showReports) await LoadReportsAsync();
+    }
+
+    private async Task LoadReportsAsync()
+    {
+        reportsLoading = true;
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var service = scope.ServiceProvider.GetRequiredService<IChatReportService>();
+            chatReports = (await service.GetForReviewerAsync(companyId, currentUserId)).ToList();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not load chat reports");
+            Snackbar.Add("Could not load chat reports. Please try again.", Severity.Error);
+            showReports = false;
+        }
+        finally { reportsLoading = false; }
+    }
+
+    private async Task ResolveReportAsync(ChatReportDto report)
+    {
+        if (!await JavaScript.InvokeAsync<bool>("confirm",
+                "Resolve and delete this report and its saved excerpts? This cannot be undone."))
+            return;
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var service = scope.ServiceProvider.GetRequiredService<IChatReportService>();
+            await service.ResolveAsync(companyId, currentUserId, report.Id);
+            chatReports.Remove(report);
+            Snackbar.Add("Report resolved and deleted.", Severity.Success);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not resolve chat report");
+            Snackbar.Add("Could not resolve the report. Please try again.", Severity.Error);
+        }
+    }
+
+    private async Task SetMuteAsync(bool muted)
+    {
+        var conversation = selectedConversation;
+        if (conversation is null) return;
+        try
+        {
+            await WithChatServiceAsync(async service =>
+            {
+                await service.SetConversationMutedAsync(companyId, currentUserId, conversation.OtherUserId, muted);
+                return true;
+            });
+            conversation.IsMuted = muted;
+            Snackbar.Add(muted
+                ? "Future chat alerts muted. Messages and unread badges still appear."
+                : "Future chat alerts unmuted.", Severity.Info);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not update chat mute preference");
+            Snackbar.Add("Could not update the mute preference. Please try again.", Severity.Error);
+        }
+    }
+
+    private async Task CloseConversationAsync()
+    {
+        var conversation = selectedConversation;
+        if (conversation is null) return;
+        if (!await JavaScript.InvokeAsync<bool>("confirm",
+                "Close this conversation for yourself? It will reappear when a new message is sent. Available history is kept."))
+            return;
+        try
+        {
+            await WithChatServiceAsync(async service =>
+            {
+                await service.CloseConversationAsync(companyId, currentUserId, conversation.OtherUserId);
+                return true;
+            });
+            conversations.Remove(conversation);
+            if (selectedConversation == conversation)
+            {
+                CancelReport();
+                selectedConversation = null;
+                messages.Clear();
+                messagePageToken = null;
+                BackToConversations();
+            }
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not close conversation");
+            Snackbar.Add("Could not close the conversation. Please try again.", Severity.Error);
         }
     }
 
@@ -499,6 +705,7 @@
                     LastMessagePreview = message.Content
                 };
                 conversations.Insert(0, conversation);
+                _ = RefreshConversationDetailsAsync(conversation);
             }
         }
         if (conversation is not null)
@@ -508,6 +715,24 @@
             if (message.ReceiverId == currentUserId && selectedConversation?.OtherUserId != conversation.OtherUserId)
                 conversation.UnreadCount++;
             conversations = conversations.OrderByDescending(item => item.LastMessageTimestamp).ToList();
+        }
+    }
+
+    private async Task RefreshConversationDetailsAsync(ConversationDto conversation)
+    {
+        try
+        {
+            var details = await WithChatServiceAsync(service => service.GetConversationDetailsAsync(
+                conversation.CompanyId, currentUserId, conversation.OtherUserId));
+            if (isDisposed || !conversations.Contains(conversation)) return;
+            conversation.IsMuted = details.IsMuted;
+            conversation.OtherUserAvatarUrl = details.OtherUserAvatarUrl;
+            StateHasChanged();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not load reopened conversation details");
+            if (!isDisposed) Snackbar.Add("Could not load conversation settings. Refresh to try again.", Severity.Error);
         }
     }
 
