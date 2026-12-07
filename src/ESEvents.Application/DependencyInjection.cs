@@ -17,6 +17,9 @@ public static class DependencyInjection
         services.AddScoped<IEventNotifier, EventNotifier>();
         services.AddScoped<IChatService, ChatService>();
         services.AddScoped<IChatReportService, ChatReportService>();
+        services.AddScoped<IGroupConversationService, GroupConversationService>();
+        services.AddScoped<IGroupMessageService, GroupMessageService>();
+        services.AddScoped<IGroupMessageDispatcher, GroupMessageDispatcher>();
         services.AddScoped<ICompanyService, CompanyService>();
         return services;
     }

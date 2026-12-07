@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Claims;
 using ESEvents.Application.Chat;
 using ESEvents.Application.Companies;
+using ESEvents.Domain.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
@@ -10,6 +11,7 @@ namespace ESEvents.Web.Hubs;
 [Authorize]
 public sealed class ChatHub(
     IChatService chat,
+    IGroupMessageService groupMessages,
     ICompanyService companies,
     ILogger<ChatHub> logger) : Hub
 {
@@ -126,6 +128,42 @@ public sealed class ChatHub(
         {
             throw new HubException("You are not authorized to read this conversation.");
         }
+    }
+
+    public async Task<GroupMessageSendResult> SendGroupMessageAsync(
+        Guid companyId, Guid groupId, Guid messageId, string content, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await groupMessages.SendAsync(companyId, groupId, GetUserId(), messageId, content, cancellationToken);
+        }
+        catch (UnauthorizedAccessException) { throw new HubException("Active group membership is required."); }
+        catch (ArgumentException exception) { throw new HubException(exception.Message); }
+        catch (KeyNotFoundException) { throw new HubException("Group was not found."); }
+        catch (DomainConflictException) { throw new HubException("This message ID has already been used."); }
+    }
+
+    public async Task<GroupMessageSendResult> GetGroupSendStatusAsync(
+        Guid companyId, Guid groupId, Guid messageId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await groupMessages.GetSendStatusAsync(companyId, groupId, GetUserId(), messageId, cancellationToken);
+        }
+        catch (UnauthorizedAccessException) { throw new HubException("Active group membership and send ownership are required."); }
+        catch (KeyNotFoundException) { throw new HubException("Message send was not found."); }
+    }
+
+    public async Task MarkGroupAsReadAsync(
+        Guid companyId, Guid groupId, long timestamp, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await groupMessages.MarkAsReadAsync(companyId, groupId, GetUserId(), timestamp, cancellationToken);
+        }
+        catch (UnauthorizedAccessException) { throw new HubException("Active group membership is required."); }
+        catch (ArgumentException exception) { throw new HubException(exception.Message); }
+        catch (KeyNotFoundException) { throw new HubException("Group was not found."); }
     }
 
     public async Task TypingAsync(

@@ -1,5 +1,6 @@
 using ESEvents.Application.Chat;
 using ESEvents.Application.Companies;
+using ESEvents.Domain.Chat;
 using ESEvents.Web.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -133,6 +134,49 @@ public sealed class SignalRServiceTests
     private sealed class ScopeMarker
     {
         public Guid Id { get; } = Guid.NewGuid();
+    }
+
+    [Fact]
+    public async Task GroupSendAndReadUseAuthenticatedUserAndSeparateScopesAndDistinctEvents()
+    {
+        var userId = Guid.NewGuid();
+        var companyId = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        var companies = new Mock<ICompanyService>();
+        companies.Setup(item => item.GetCompanyIdsForUserAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<Guid>)[companyId]);
+        companies.Setup(item => item.IsMemberAsync(companyId, userId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var usedScopes = new List<Guid>();
+        var groups = new Mock<IGroupMessageService>();
+        var message = new GroupMessageDto(Guid.NewGuid(), companyId, groupId, userId, "Sender", "Hello", 100, DateTimeOffset.UtcNow);
+        var result = new GroupMessageSendResult(message.Id, GroupMessageStatus.Pending, 100, false, null);
+        groups.Setup(item => item.SendAsync(companyId, groupId, userId, message.Id, "Hello", It.IsAny<CancellationToken>())).ReturnsAsync(result);
+        var registrations = new ServiceCollection();
+        registrations.AddScoped<ScopeMarker>();
+        registrations.AddScoped(_ => companies.Object);
+        registrations.AddScoped<IGroupMessageService>(sp =>
+        {
+            usedScopes.Add(sp.GetRequiredService<ScopeMarker>().Id);
+            return groups.Object;
+        });
+        await using var provider = registrations.BuildServiceProvider();
+        var registry = new ChatCircuitRegistry(NullLogger<ChatCircuitRegistry>.Instance);
+        await using var service = new SignalRService(registry, provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<SignalRService>.Instance);
+        var delivered = new List<GroupMessageDto>();
+        var directDelivered = new List<ChatMessageDto>();
+        service.OnGroupMessageReceived += delivered.Add;
+        service.OnMessageReceived += directDelivered.Add;
+        await service.ConnectAsync(userId, companyId);
+        Assert.Equal(result, await service.SendGroupMessageAsync(companyId, groupId, message.Id, "Hello"));
+        await service.MarkGroupAsReadAsync(companyId, groupId, 100);
+        groups.Verify(item => item.MarkAsReadAsync(companyId, groupId, userId, 100, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal(2, usedScopes.Distinct().Count());
+        registry.PublishGroupMessage(message, [userId]);
+        Assert.Equal(new[] { message }, delivered);
+        Assert.Empty(directDelivered);
+        await service.DisconnectAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SendGroupMessageAsync(companyId, groupId, Guid.NewGuid(), "Denied"));
     }
 
     private static (SignalRService Service, Guid UserId, Guid CompanyId) CreateService()

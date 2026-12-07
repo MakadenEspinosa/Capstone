@@ -124,6 +124,21 @@ public class CassandraSchemaInitializer
             await session.ExecuteAsync(new SimpleStatement(unreadMessagesStatement));
             _logger.LogInformation("Table 'unread_messages' created/verified");
 
+            await session.ExecuteAsync(new SimpleStatement(@"
+                CREATE TABLE IF NOT EXISTS chat_logs.messages_by_group (
+                    company_id UUID,
+                    group_id UUID,
+                    message_timestamp BIGINT,
+                    message_id UUID,
+                    sender_id UUID,
+                    sender_name TEXT,
+                    content TEXT,
+                    created_at TIMESTAMP,
+                    PRIMARY KEY ((company_id, group_id), message_timestamp, message_id)
+                ) WITH CLUSTERING ORDER BY (message_timestamp DESC, message_id DESC)
+                  AND default_time_to_live = 2592000;"));
+            _logger.LogInformation("Table 'messages_by_group' created/verified");
+
             _logger.LogInformation("Cassandra schema initialization completed successfully");
         }
         catch (Exception ex)

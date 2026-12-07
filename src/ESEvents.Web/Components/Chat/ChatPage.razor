@@ -41,6 +41,11 @@
             <MudText Typo="Typo.subtitle1">@availableCompanies[0].Name</MudText>
         }
 
+        @if (availableCompanies.Count == 1)
+        {
+            <MudButton Variant="Variant.Outlined" OnClick="ToggleGroups">@(showGroups ? "Direct chats" : "Group chats")</MudButton>
+        }
+
         @if (availableCompanies.Count == 1 && availableCompanies[0].CurrentUserRole is "Administrator" or "Owner")
         {
             <MudButton Variant="Variant.Outlined" OnClick="ToggleReportsAsync">Chat reports</MudButton>
@@ -95,11 +100,15 @@
             {
                 <MudPaper Class="pa-3 mt-3" Outlined="true" @key="report.Id">
                     <MudText><strong>@report.ReporterName</strong> reported <strong>@report.ReportedUserName</strong></MudText>
+                    @if (report.GroupName is not null)
+                    {
+                        <MudText Typo="Typo.caption">Group: @report.GroupName</MudText>
+                    }
                     <MudText Typo="Typo.caption">Reported @report.CreatedAtUtc.ToString("u")</MudText>
                     <MudText>@report.Description</MudText>
                     @foreach (var excerpt in report.Excerpts)
                     {
-                        <MudText Class="mt-2"><strong>@(excerpt.SenderId == report.ReporterId ? report.ReporterName : report.ReportedUserName):</strong> @excerpt.Content</MudText>
+                        <MudText Class="mt-2"><strong>@(excerpt.SenderName ?? (excerpt.SenderId == report.ReporterId ? report.ReporterName : report.ReportedUserName)):</strong> @excerpt.Content</MudText>
                         <MudText Typo="Typo.caption">@excerpt.CreatedAtUtc.ToString("u")</MudText>
                     }
                     <MudButton Color="Color.Primary" OnClick="() => ResolveReportAsync(report)">Resolve and delete report</MudButton>
@@ -108,7 +117,14 @@
         </MudPaper>
     }
 
-    <MudGrid Spacing="2" Class="@($"chat-page {(mobileChatOpen ? "mobile-chat-open" : "")}")">
+    @if (availableCompanies.Count == 1)
+    {
+        <div style="@(showGroups ? null : "display: none;")">
+            <GroupChats @key="companyId" CompanyId="companyId" CurrentUserId="currentUserId" BrowserTimeZone="browserTimeZone"
+                        IsActive="showGroups" OnReconnect="ConnectToCompanyAsync" />
+        </div>
+    }
+    <MudGrid Spacing="2" Style="@(showGroups ? "display: none;" : null)" Class="@($"chat-page {(mobileChatOpen ? "mobile-chat-open" : "")}")">
         <!-- Conversation List Panel -->
         <MudItem xs="12" sm="12" md="4" Class="conversation-panel">
             <div class="conversation-list-content" @ref="conversationListHeading" tabindex="-1" role="region" aria-label="Conversations">
@@ -235,6 +251,7 @@
     private bool focusMobileChat;
     private bool focusMobileConversations;
     private bool isReporting;
+    private bool showGroups;
     private bool reportBusy;
     private bool showReports;
     private bool reportsLoading;
@@ -292,6 +309,16 @@
         mobileChatOpen = false;
         focusMobileChat = false;
         focusMobileConversations = true;
+    }
+
+    private void ToggleGroups()
+    {
+        showGroups = !showGroups;
+        CancelNewConversation();
+        CancelReport();
+        mobileChatOpen = false;
+        focusMobileChat = false;
+        focusMobileConversations = false;
     }
 
     protected override async Task OnInitializedAsync()

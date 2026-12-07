@@ -25,6 +25,7 @@ builder.Services.AddMudServices();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<ChatCircuitRegistry>();
 builder.Services.AddScoped<IChatNotifier, SignalRChatNotifier>();
+builder.Services.AddScoped<IGroupMessageNotifier, SignalRGroupMessageNotifier>();
 builder.Services.AddScoped<ESEvents.Application.Companies.ICompanyAccessRevoker, SignalRCompanyAccessRevoker>();
 
 builder.Services.AddScoped<ISignalRService, SignalRService>();

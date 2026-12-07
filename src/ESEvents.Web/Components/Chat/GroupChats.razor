@@ -1,0 +1,572 @@
+@using System.Text.Json
+@using ESEvents.Application.Chat
+@using ESEvents.Application.Companies
+@using ESEvents.Domain.Chat
+@implements IAsyncDisposable
+@inject IServiceScopeFactory Scopes
+@inject ISignalRService ChatConnection
+@inject ISnackbar Snackbar
+@inject IJSRuntime JavaScript
+@inject ILogger<GroupChats> Logger
+
+<MudStack Row="true" Class="group-toolbar mb-3" AlignItems="AlignItems.Center">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="StartCreation">New group</MudButton>
+    <MudCheckBox T="bool" Label="Show closed groups" Value="showClosed" ValueChanged="ChangeClosedFilterAsync" />
+    <MudButton OnClick="RefreshAsync" Disabled="refreshing">Refresh groups</MudButton>
+</MudStack>
+@if (refreshError is not null)
+{
+    <MudAlert Severity="Severity.Warning">@refreshError</MudAlert>
+}
+@if (!draftsReady && RendererInfo.IsInteractive)
+{
+    <MudAlert Severity="Severity.Warning">Group sending is unavailable until saved sends can be restored from this tab's browser storage. Reload to try again.</MudAlert>
+}
+@if (creating)
+{
+    <MudPaper Outlined="true" Class="pa-3 mb-3">
+        <MudText Typo="Typo.h6">Create a group</MudText>
+        <MudText>Choose two to four other company members (three to five people including you).</MudText>
+        <MudTextField T="string" Label="Group name" @bind-Value="newName" MaxLength="100" Immediate="true" />
+        @foreach (var member in companyMembers)
+        {
+            <MudCheckBox T="bool" Label="@($"{member.FirstName} {member.LastName}")"
+                         Value="newMembers.Contains(member.UserId)"
+                         Disabled="@(busy || (newMembers.Count >= 4 && !newMembers.Contains(member.UserId)))"
+                         ValueChanged="value => SelectNewMember(member.UserId, value)" />
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateAsync"
+                   Disabled="@(busy || newMembers.Count < 2 || string.IsNullOrWhiteSpace(newName))">Create group</MudButton>
+        <MudButton Disabled="busy" OnClick="() => creating = false">Cancel</MudButton>
+    </MudPaper>
+}
+<MudGrid Spacing="2" Class="@($"chat-page {(selected is not null ? "mobile-chat-open" : "")}")">
+    <MudItem xs="12" md="4" Class="conversation-panel">
+        <MudPaper Class="pa-3" Outlined="true">
+            <MudText Typo="Typo.h6">Group conversations</MudText>
+            @if (refreshing && groups.Count == 0)
+            {
+                <MudProgressLinear Indeterminate="true" />
+            }
+            else if (groups.Count == 0)
+            {
+                <MudText>No groups to show. Create one to get started.</MudText>
+            }
+            @foreach (var group in groups)
+            {
+                <MudButton FullWidth="true" Variant="@(selected?.Id == group.Id ? Variant.Filled : Variant.Text)"
+                           Color="Color.Primary" OnClick="() => SelectAsync(group)" @key="group.Id"
+                           Class="justify-start my-1">
+                    @group.Name
+                    @if (unread.GetValueOrDefault(group.Id) > 0)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error">@unread[group.Id] unread</MudChip>
+                    }
+                    @if (group.IsArchived) { <span class="ml-2">(closed)</span> }
+                    @if (group.IsMuted) { <span class="ml-2">(muted)</span> }
+                </MudButton>
+            }
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="8" Class="chat-window-panel">
+        @if (selected is null)
+        {
+            <MudPaper Class="pa-8"><MudText>Select a group to read or send messages.</MudText></MudPaper>
+        }
+        else
+        {
+            <div class="@($"chat-window-content group-chat-content {(reporting ? "chat-report-active" : "")}")"
+                 @ref="chatHeading" tabindex="-1" role="region" aria-label="@($"Group conversation {selected.Name}")">
+                <MudButton Class="mobile-chat-back" StartIcon="@Icons.Material.Filled.ArrowBack" OnClick="Back">Groups</MudButton>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="pa-3" Spacing="2">
+                    <div class="flex-grow-1">
+                        <MudText Typo="Typo.h6">@selected.Name</MudText>
+                        <MudText Typo="Typo.caption">@string.Join(", ", selected.Members.Select(member => member.Name))</MudText>
+                    </div>
+                    <MudMenu Icon="@Icons.Material.Filled.MoreVert" AriaLabel="Group options">
+                        <MudMenuItem OnClick="OpenManagement">Manage group</MudMenuItem>
+                        <MudMenuItem OnClick="MuteAsync">@(selected.IsMuted ? "Unmute future alerts" : "Mute future alerts")</MudMenuItem>
+                        <MudMenuItem OnClick="CloseAsync">Close group for yourself</MudMenuItem>
+                        <MudMenuItem OnClick="StartReport">Report a participant</MudMenuItem>
+                        <MudMenuItem OnClick="LeaveAsync">Leave group</MudMenuItem>
+                    </MudMenu>
+                </MudStack>
+                @if (managing)
+                {
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudTextField T="string" Label="Rename group" @bind-Value="rename" MaxLength="100" />
+                        <MudButton Disabled="busy" OnClick="RenameAsync">Save name</MudButton>
+                        @foreach (var member in selected.Members.Where(member => member.UserId != CurrentUserId))
+                        {
+                            <MudStack Row="true" AlignItems="AlignItems.Center">
+                                <MudText>@member.Name</MudText>
+                                <MudButton Disabled="busy" Color="Color.Error" OnClick="() => RemoveAsync(member)">Remove</MudButton>
+                            </MudStack>
+                        }
+                        <MudSelect T="Guid?" Label="Add a company member" @bind-Value="addUser" Disabled="@(busy || selected.Members.Count >= 5)">
+                            @foreach (var member in companyMembers.Where(member => !selected.Members.Any(current => current.UserId == member.UserId)))
+                            {
+                                <MudSelectItem T="Guid?" Value="@((Guid?)member.UserId)">@member.FirstName @member.LastName</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudButton Disabled="@(busy || addUser is null || selected.Members.Count >= 5)" OnClick="AddAsync">Add member</MudButton>
+                        <MudButton OnClick="() => managing = false">Done</MudButton>
+                    </MudPaper>
+                }
+                <div class="group-message-list" role="log" aria-label="Group messages">
+                    @if (cursor is not null)
+                    {
+                        <MudButton OnClick="LoadEarlierAsync" Disabled="loadingMessages">Load earlier messages</MudButton>
+                    }
+                    @if (loadingMessages) { <MudProgressLinear Indeterminate="true" /> }
+                    @if (messages.Count == 0) { <MudText>No messages yet.</MudText> }
+                    @foreach (var message in messages)
+                    {
+                        <div class="@($"group-message {(message.SenderId == CurrentUserId ? "group-message-own" : "")}")" @key="message.Id">
+                            @if (reporting)
+                            {
+                                <MudCheckBox T="bool" Value="reportSelections.Contains(message.Id)"
+                                             Disabled="@(reportSelections.Count >= 50 && !reportSelections.Contains(message.Id))"
+                                             ValueChanged="value => SelectReportMessage(message.Id, value)"
+                                             aria-label="Select group message for report" />
+                            }
+                            <div>
+                                <MudText Typo="Typo.caption"><strong>@message.SenderName</strong></MudText>
+                                <MudText Class="group-message-text">@message.Content</MudText>
+                                <MudText Typo="Typo.caption">@MessageTime(message.CreatedAtUtc)</MudText>
+                            </div>
+                        </div>
+                    }
+                </div>
+                @if (reporting)
+                {
+                    <MudPaper Class="chat-report-form pa-3" Outlined="true">
+                        <MudText Typo="Typo.h6">Report a group participant</MudText>
+                        <MudText>Select 1 to 50 messages from anyone in this group for context. Only eligible company owners/admins can review; the reported participant cannot review or resolve their own report. Reports remain until resolved, even after messages expire.</MudText>
+                        <MudSelect T="Guid?" Label="Participant to report" @bind-Value="reportedUser">
+                            @foreach (var member in selected.Members.Where(member => member.UserId != CurrentUserId))
+                            {
+                                <MudSelectItem T="Guid?" Value="@((Guid?)member.UserId)">@member.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudTextField T="string" Label="What happened?" @bind-Value="reportDescription" MaxLength="2000" Lines="3" Immediate="true" />
+                        <MudButton OnClick="SubmitReportAsync" Disabled="@(busy || reportedUser is null || reportSelections.Count == 0 || string.IsNullOrWhiteSpace(reportDescription))">Submit report</MudButton>
+                        <MudButton OnClick="CancelReport" Disabled="busy">Cancel</MudButton>
+                    </MudPaper>
+                }
+                @foreach (var draft in drafts.Where(draft => draft.GroupId == selected.Id).ToArray())
+                {
+                    <MudPaper Outlined="true" Class="pa-2">
+                        <MudText>@draft.Content</MudText>
+                        <MudText Typo="Typo.caption">@DraftStatus(draft)</MudText>
+                        <MudButton Disabled="@(busy || !ChatConnection.IsConnected || draftAccessErrors.Contains(draft.Id) || DraftExpired(draft) || sendStatuses.GetValueOrDefault(draft.Id)?.Status == GroupMessageStatus.Failed)"
+                                   OnClick="() => RetryAsync(draft)">Retry same send</MudButton>
+                        <MudButton Disabled="busy" OnClick="() => DiscardAsync(draft)">Dismiss saved send</MudButton>
+                    </MudPaper>
+                }
+                <MessageInput @key="selected.Id" OnSendMessage="SendAsync" OnReconnect="OnReconnect"
+                              IsConnected="@(ChatConnection.IsConnected && draftsReady)" IsLoading="busy" />
+            </div>
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    [Parameter] public Guid CompanyId { get; set; }
+    [Parameter] public Guid CurrentUserId { get; set; }
+    [Parameter] public TimeZoneInfo? BrowserTimeZone { get; set; }
+    [Parameter] public bool IsActive { get; set; }
+    [Parameter] public EventCallback OnReconnect { get; set; }
+
+    public sealed record SendDraft(Guid Id, Guid GroupId, string Content, DateTime CreatedAtUtc);
+    private readonly CancellationTokenSource lifetime = new();
+    private List<GroupConversationDto> groups = [];
+    private List<CompanyMemberDto> companyMembers = [];
+    private List<GroupMessageDto> messages = [];
+    private List<SendDraft> drafts = [];
+    private readonly Dictionary<Guid, GroupMessageSendResult> sendStatuses = [];
+    private readonly HashSet<Guid> draftAccessErrors = [];
+    private readonly Dictionary<Guid, int> unread = [];
+    private readonly HashSet<Guid> newMembers = [];
+    private readonly HashSet<Guid> reportSelections = [];
+    private GroupConversationDto? selected;
+    private GroupMessageCursor? cursor;
+    private Task? poll;
+    private string? refreshError;
+    private string newName = string.Empty, rename = string.Empty, reportDescription = string.Empty;
+    private Guid? addUser, reportedUser;
+    private bool creating, managing, reporting, busy, refreshing, loadingMessages, draftsReady, disposed, focusChat;
+    private bool showClosed, wasActive;
+    private ElementReference chatHeading;
+    private string StorageKey => $"esevents-group-sends:{CompanyId:D}:{CurrentUserId:D}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (RendererInfo.IsInteractive) ChatConnection.OnGroupMessageReceived += Received;
+        await RefreshAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsActive && !wasActive && draftsReady) await RefreshAsync();
+        wasActive = IsActive;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var json = await JavaScript.InvokeAsync<string>("eseventsGroupDrafts.load", StorageKey);
+                drafts = JsonSerializer.Deserialize<List<SendDraft>>(json) ?? throw new InvalidOperationException("Saved sends are invalid.");
+                if (drafts.Any(draft => draft.Id == Guid.Empty || draft.GroupId == Guid.Empty ||
+                    string.IsNullOrWhiteSpace(draft.Content) || draft.Content.Length > 5000 ||
+                    draft.CreatedAtUtc < DateTime.UnixEpoch || draft.CreatedAtUtc > DateTime.UtcNow.AddMinutes(5)) ||
+                    drafts.Select(draft => draft.Id).Distinct().Count() != drafts.Count)
+                    throw new InvalidOperationException("Saved sends are invalid.");
+                draftsReady = true;
+                poll = PollAsync(lifetime.Token);
+                await RefreshAsync();
+                StateHasChanged();
+            }
+            catch (JSDisconnectedException) { }
+            catch (Exception exception)
+            {
+                Logger.LogError(exception, "Could not restore pending group sends");
+                Snackbar.Add("Could not restore saved group sends. Sending is disabled; check browser storage and reload.", Severity.Error);
+            }
+        }
+        if (focusChat)
+        {
+            focusChat = false;
+            try { await JavaScript.InvokeVoidAsync("eseventsMobile.focusPanel", chatHeading, 959.98); }
+            catch (JSException exception) { Logger.LogWarning(exception, "Could not focus group chat"); }
+        }
+    }
+
+    private async Task PollAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+                await InvokeAsync(RefreshAsync);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private async Task<T> WithService<TService, T>(Func<TService, Task<T>> action) where TService : notnull
+    {
+        await using var scope = Scopes.CreateAsyncScope();
+        return await action(scope.ServiceProvider.GetRequiredService<TService>());
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (disposed || refreshing || busy) return;
+        refreshing = true;
+        try
+        {
+            groups = (await WithService<IGroupConversationService, IReadOnlyList<GroupConversationDto>>(
+                service => service.GetForUserAsync(CompanyId, CurrentUserId, showClosed, lifetime.Token))).ToList();
+            companyMembers = (await WithService<IChatService, IReadOnlyList<CompanyMemberDto>>(
+                service => service.GetCompanyMembersAsync(CompanyId, CurrentUserId, lifetime.Token))).ToList();
+            foreach (var group in groups)
+                unread[group.Id] = await WithService<IGroupMessageService, int>(
+                    service => service.GetUnreadCountAsync(CompanyId, group.Id, CurrentUserId, lifetime.Token));
+            if (selected is not null)
+            {
+                var id = selected.Id;
+                try
+                {
+                    var current = await WithService<IGroupConversationService, GroupConversationDto>(
+                        service => service.GetAsync(CompanyId, CurrentUserId, id, lifetime.Token));
+                    if (selected?.Id == id) selected = current;
+                    if (IsActive && selected?.Id == id && !loadingMessages) await LoadHistoryAsync(false);
+                }
+                catch (Exception exception) when (exception is UnauthorizedAccessException or KeyNotFoundException)
+                {
+                    Back();
+                    Logger.LogInformation("Group {GroupId} is no longer accessible to the current user", id);
+                    Snackbar.Add("You no longer have access to that group.", Severity.Warning);
+                }
+            }
+            if (draftsReady) await RefreshSendsAsync();
+            refreshError = null;
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Could not refresh group chats");
+            refreshError = "Group chats could not refresh. Use Refresh groups to try again.";
+            if (exception is UnauthorizedAccessException) { Back(); groups.Clear(); messages.Clear(); }
+        }
+        finally { refreshing = false; if (!disposed) StateHasChanged(); }
+    }
+
+    private void StartCreation() { creating = true; newName = string.Empty; newMembers.Clear(); }
+    private void SelectNewMember(Guid id, bool value) { if (value) newMembers.Add(id); else newMembers.Remove(id); }
+    private async Task ChangeClosedFilterAsync(bool value) { showClosed = value; await RefreshAsync(); }
+    private void Back() { selected = null; messages.Clear(); cursor = null; managing = false; CancelReport(); }
+    private void OpenManagement() { managing = true; rename = selected!.Name; addUser = null; }
+    private void StartReport() { CancelReport(); reporting = true; }
+    private void CancelReport() { reporting = false; reportSelections.Clear(); reportedUser = null; reportDescription = string.Empty; }
+    private void SelectReportMessage(Guid id, bool value) { if (value) reportSelections.Add(id); else reportSelections.Remove(id); }
+    private string MessageTime(DateTimeOffset time) => BrowserTimeZone is null ? "..." : ChatTimeFormatter.FormatMessageTime(time.UtcDateTime, BrowserTimeZone);
+
+    private async Task ActionAsync(Func<Task> action, string failure)
+    {
+        if (busy || disposed) return;
+        busy = true;
+        try { await action(); }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "{GroupActionFailure}", failure);
+            Snackbar.Add(exception is ArgumentException or UnauthorizedAccessException ? exception.Message : failure, Severity.Error);
+        }
+        finally { busy = false; }
+        await RefreshAsync();
+    }
+
+    private Task CreateAsync() => ActionAsync(async () =>
+    {
+        var group = await WithService<IGroupConversationService, GroupConversationDto>(service =>
+            service.CreateAsync(CompanyId, CurrentUserId, newName, newMembers.ToArray(), lifetime.Token));
+        creating = false;
+        await SelectAsync(group);
+    }, "Could not create the group.");
+
+    private async Task SelectAsync(GroupConversationDto group)
+    {
+        CancelReport();
+        managing = false;
+        selected = group;
+        messages.Clear();
+        cursor = null;
+        focusChat = true;
+        try
+        {
+            if (group.IsArchived)
+                await WithService<IGroupConversationService, bool>(async service =>
+                { await service.SetArchivedAsync(CompanyId, CurrentUserId, group.Id, false, lifetime.Token); return true; });
+            await LoadHistoryAsync(false);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not open group {GroupId}", group.Id);
+            Back();
+            Snackbar.Add("Could not open the group. Refresh and try again.", Severity.Error);
+        }
+    }
+
+    private async Task LoadHistoryAsync(bool earlier)
+    {
+        var group = selected;
+        if (group is null || loadingMessages || (earlier && cursor is null)) return;
+        loadingMessages = true;
+        try
+        {
+            var previousLatest = messages.LastOrDefault()?.Timestamp ?? 0;
+            var page = await WithService<IGroupMessageService, GroupMessagePage>(service =>
+                service.GetHistoryAsync(CompanyId, group.Id, CurrentUserId, 50, earlier ? cursor : null, lifetime.Token));
+            var found = page.Messages.ToList();
+            while (!earlier && previousLatest > 0 && page.NextCursor is not null &&
+                page.Messages.All(message => message.Timestamp > previousLatest))
+            {
+                page = await WithService<IGroupMessageService, GroupMessagePage>(service =>
+                    service.GetHistoryAsync(CompanyId, group.Id, CurrentUserId, 50, page.NextCursor, lifetime.Token));
+                found.AddRange(page.Messages);
+            }
+            if (disposed || selected?.Id != group.Id) return;
+            if (earlier || messages.Count == 0) cursor = page.NextCursor;
+            messages = found.Concat(messages).DistinctBy(message => message.Id)
+                .Where(message => message.CreatedAtUtc.AddDays(30) > DateTimeOffset.UtcNow)
+                .OrderBy(message => message.Timestamp).ThenBy(message => message.Id).ToList();
+            if (IsActive && messages.Count > 0)
+            {
+                var watermark = Math.Min(selected.LastMessageTimestamp, messages[^1].Timestamp);
+                await WithService<IGroupMessageService, bool>(async service =>
+                { await service.MarkAsReadAsync(CompanyId, group.Id, CurrentUserId, watermark, lifetime.Token); return true; });
+                unread[group.Id] = 0;
+            }
+        }
+        finally { loadingMessages = false; }
+    }
+
+    private Task LoadEarlierAsync() => ActionAsync(() => LoadHistoryAsync(true), "Could not load earlier messages.");
+
+    private Task ChangeAsync(Func<IGroupConversationService, Guid, Task> action, string failure) => ActionAsync(async () =>
+    {
+        var id = selected?.Id ?? throw new InvalidOperationException("Select a group first.");
+        await WithService<IGroupConversationService, bool>(async service => { await action(service, id); return true; });
+    }, failure);
+    private Task RenameAsync() => ChangeAsync((service, id) => service.RenameAsync(CompanyId, CurrentUserId, id, rename, lifetime.Token), "Could not rename the group.");
+    private Task AddAsync() => ChangeAsync(async (service, id) =>
+    {
+        await service.AddMemberAsync(CompanyId, CurrentUserId, id, addUser!.Value, lifetime.Token);
+        addUser = null;
+    }, "Could not add that member.");
+    private Task MuteAsync() => ChangeAsync((service, id) => service.SetMutedAsync(CompanyId, CurrentUserId, id, !selected!.IsMuted, lifetime.Token), "Could not update mute.");
+    private async Task RemoveAsync(GroupMemberDto member)
+    {
+        if (await JavaScript.InvokeAsync<bool>("confirm", $"Remove {member.Name} from this group? They will lose access until added again."))
+            await ChangeAsync((service, id) => service.RemoveMemberAsync(CompanyId, CurrentUserId, id, member.UserId, lifetime.Token), "Could not remove that member.");
+    }
+    private async Task LeaveAsync()
+    {
+        if (!await JavaScript.InvokeAsync<bool>("confirm", "Leave this group? You will lose access until someone adds you again. The last person leaving permanently closes it.")) return;
+        await ActionAsync(async () =>
+        {
+            var id = selected!.Id;
+            await WithService<IGroupConversationService, bool>(async service =>
+            { await service.RemoveMemberAsync(CompanyId, CurrentUserId, id, CurrentUserId, lifetime.Token); return true; });
+            Back();
+        }, "Could not leave the group.");
+    }
+    private async Task CloseAsync()
+    {
+        if (!await JavaScript.InvokeAsync<bool>("confirm", "Close this group for yourself? New messages reopen it. Available history is kept.")) return;
+        await ActionAsync(async () =>
+        {
+            var id = selected!.Id;
+            await WithService<IGroupConversationService, bool>(async service =>
+            { await service.SetArchivedAsync(CompanyId, CurrentUserId, id, true, lifetime.Token); return true; });
+            Back();
+        }, "Could not close the group.");
+    }
+
+    private Task SubmitReportAsync() => ActionAsync(async () =>
+    {
+        var group = selected ?? throw new InvalidOperationException("Select a group first.");
+        var selections = messages.Where(message => reportSelections.Contains(message.Id))
+            .Select(message => new ReportMessageSelection(message.Id, message.Timestamp)).ToArray();
+        await WithService<IChatReportService, bool>(async service =>
+        { await service.SubmitGroupAsync(CompanyId, group.Id, CurrentUserId, reportedUser!.Value, reportDescription, selections, lifetime.Token); return true; });
+        CancelReport();
+        Snackbar.Add("Report submitted to eligible company administrators.", Severity.Success);
+    }, "Could not submit the group report. Refresh selected messages and try again.");
+
+    private async Task SaveDraftsAsync(IEnumerable<SendDraft>? source = null) =>
+        await JavaScript.InvokeVoidAsync("eseventsGroupDrafts.save", StorageKey, JsonSerializer.Serialize(source ?? drafts));
+    private static bool DraftExpired(SendDraft draft) => draft.CreatedAtUtc.AddDays(30) <= DateTime.UtcNow;
+    private string DraftStatus(SendDraft draft) => draftAccessErrors.Contains(draft.Id) ? "Send status unavailable: you no longer have access to this group."
+        : DraftExpired(draft) ? "Saved send expired. Check history before composing a new message."
+        : sendStatuses.TryGetValue(draft.Id, out var status) ? $"{status.Status}: {status.Error ?? "Waiting for message storage."}"
+        : "Send not confirmed. Retry this same send, not a new copy.";
+
+    private async Task SendAsync(string content)
+    {
+        if (selected is null || busy || !draftsReady || !ChatConnection.IsConnected)
+            throw new InvalidOperationException("Group sending is not ready.");
+        var draft = drafts.FirstOrDefault(item => item.GroupId == selected.Id && item.Content == content &&
+            !sendStatuses.ContainsKey(item.Id) && !DraftExpired(item));
+        if (draft is null)
+        {
+            draft = new SendDraft(Guid.NewGuid(), selected.Id, content, DateTime.UtcNow);
+            drafts.Add(draft);
+            try { await SaveDraftsAsync(); }
+            catch (Exception exception)
+            {
+                drafts.Remove(draft);
+                Logger.LogError(exception, "Could not preserve group send identity before sending");
+                Snackbar.Add("Message was not sent because its retry ID could not be saved.", Severity.Error);
+                throw;
+            }
+        }
+        busy = true;
+        try
+        {
+            sendStatuses[draft.Id] = await ChatConnection.SendGroupMessageAsync(CompanyId, draft.GroupId, draft.Id, draft.Content);
+            Snackbar.Add("Message queued. Its saved status will update automatically.", Severity.Info);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Group send {MessageId} could not be confirmed", draft.Id);
+            Snackbar.Add("Send could not be confirmed. Use Retry same send; its ID has been kept.", Severity.Error);
+            throw;
+        }
+        finally { busy = false; }
+    }
+
+    private Task RetryAsync(SendDraft draft) => ActionAsync(async () =>
+    {
+        await SaveDraftsAsync();
+        sendStatuses[draft.Id] = await ChatConnection.SendGroupMessageAsync(CompanyId, draft.GroupId, draft.Id, draft.Content);
+    }, "Could not confirm the saved send. Its retry ID has been kept.");
+
+    private async Task DiscardAsync(SendDraft draft)
+    {
+        if (!await JavaScript.InvokeAsync<bool>("confirm", "Dismiss this saved send? This does not cancel a server-accepted message. Check history before composing a new copy.")) return;
+        await ActionAsync(async () =>
+        {
+            await SaveDraftsAsync(drafts.Where(item => item.Id != draft.Id).ToArray());
+            drafts.Remove(draft);
+            sendStatuses.Remove(draft.Id);
+            draftAccessErrors.Remove(draft.Id);
+        }, "Could not dismiss the saved send.");
+    }
+
+    private async Task RefreshSendsAsync()
+    {
+        var changed = false;
+        foreach (var draft in drafts.ToArray())
+        {
+            if (DraftExpired(draft)) continue;
+            try
+            {
+                var status = await WithService<IGroupMessageService, GroupMessageSendResult>(service =>
+                    service.GetSendStatusAsync(CompanyId, draft.GroupId, CurrentUserId, draft.Id, lifetime.Token));
+                sendStatuses[draft.Id] = status;
+                draftAccessErrors.Remove(draft.Id);
+                if (status.Status == GroupMessageStatus.Saved) { drafts.Remove(draft); changed = true; }
+            }
+            catch (KeyNotFoundException) { sendStatuses.Remove(draft.Id); }
+            catch (UnauthorizedAccessException)
+            {
+                draftAccessErrors.Add(draft.Id);
+                Logger.LogInformation("Pending group send {MessageId} is no longer accessible to the current user", draft.Id);
+            }
+        }
+        if (changed) await SaveDraftsAsync();
+    }
+
+    private void Received(GroupMessageDto message)
+    {
+        if (message.CompanyId != CompanyId || disposed) return;
+        _ = ApplyReceivedAsync(message);
+    }
+    private async Task ApplyReceivedAsync(GroupMessageDto message)
+    {
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (disposed) return;
+                // History is fetched again to validate current membership and merge retries by ID.
+                await RefreshAsync();
+            });
+        }
+        catch (Exception exception) { if (!disposed) Logger.LogWarning(exception, "Could not apply group live update {MessageId}", message.Id); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        ChatConnection.OnGroupMessageReceived -= Received;
+        lifetime.Cancel();
+        if (poll is not null) await poll;
+        lifetime.Dispose();
+    }
+}
+
+<style>
+.group-chat-content { min-height: 500px; }
+.group-toolbar { flex-wrap: wrap; }
+.group-chat-content .flex-grow-1 { min-width: 0; overflow-wrap: anywhere; }
+.group-message-list { flex: 1; min-height: 100px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+.group-message { display: flex; align-items: center; align-self: flex-start; max-width: 90%; padding: 10px; border-radius: 10px; background: var(--mud-palette-background-gray); }
+.group-message-own { align-self: flex-end; background: var(--mud-palette-primary); color: var(--mud-palette-primary-text); }
+.group-message-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

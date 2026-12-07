@@ -7,6 +7,7 @@ public interface ISignalRService
     bool IsConnected { get; }
     event Action<bool> OnConnectionStateChanged;
     event Action<ChatMessageDto> OnMessageReceived;
+    event Action<GroupMessageDto> OnGroupMessageReceived;
     event Action<string> OnMessagesRead;
     event Action<string> OnUserOnline;
     event Action<string> OnUserOffline;
@@ -19,6 +20,9 @@ public interface ISignalRService
     Task OnCircuitConnectionDownAsync();
     Task OnCircuitConnectionUpAsync();
     Task SendMessageAsync(Guid companyId, Guid receiverId, string content);
+    Task<GroupMessageSendResult> SendGroupMessageAsync(Guid companyId, Guid groupId, Guid messageId, string content);
+    Task<GroupMessageSendResult> GetGroupSendStatusAsync(Guid companyId, Guid groupId, Guid messageId);
+    Task MarkGroupAsReadAsync(Guid companyId, Guid groupId, long timestamp);
     Task MarkAsReadAsync(Guid companyId, Guid senderId);
     Task BroadcastTypingAsync(Guid companyId, Guid receiverId);
     Task<List<Guid>> GetOnlineUsersAsync(Guid companyId);

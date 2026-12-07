@@ -15,6 +15,7 @@ internal sealed class ChatReportConfiguration : IEntityTypeConfiguration<ChatRep
         builder.Property(report => report.ReportedUserName).HasMaxLength(301).IsRequired();
         builder.Property(report => report.Description).HasMaxLength(2000).IsRequired();
         builder.Property(report => report.ExcerptsJson).IsRequired();
+        builder.Property(report => report.GroupName).HasMaxLength(GroupConversation.MaximumNameLength);
         builder.HasIndex(report => new { report.CompanyId, report.CreatedAtUtc });
         builder.HasOne<Company>().WithMany().HasForeignKey(report => report.CompanyId)
             .OnDelete(DeleteBehavior.Cascade);

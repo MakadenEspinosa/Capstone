@@ -16,6 +16,7 @@ public sealed class SignalRService(
     public bool IsConnected => _subscription is not null;
     public event Action<bool>? OnConnectionStateChanged;
     public event Action<ChatMessageDto>? OnMessageReceived;
+    public event Action<GroupMessageDto>? OnGroupMessageReceived;
     public event Action<string>? OnMessagesRead;
     public event Action<string>? OnUserOnline;
     public event Action<string>? OnUserOffline;
@@ -43,7 +44,8 @@ public sealed class SignalRService(
             userIdValue => OnUserOnline?.Invoke(userIdValue),
             userIdValue => OnUserOffline?.Invoke(userIdValue),
             userIdValue => OnUserTyping?.Invoke(userIdValue),
-            HandleAccessRevoked);
+            HandleAccessRevoked,
+            message => OnGroupMessageReceived?.Invoke(message));
         OnConnectionStateChanged?.Invoke(true);
     }
 
@@ -102,6 +104,30 @@ public sealed class SignalRService(
         await using var scope = scopeFactory.CreateAsyncScope();
         var chat = scope.ServiceProvider.GetRequiredService<IChatService>();
         await chat.MarkAsReadAsync(companyId, _userId, senderId);
+    }
+
+    public async Task<GroupMessageSendResult> SendGroupMessageAsync(Guid companyId, Guid groupId, Guid messageId, string content)
+    {
+        EnsureConnected(companyId);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IGroupMessageService>()
+            .SendAsync(companyId, groupId, _userId, messageId, content);
+    }
+
+    public async Task<GroupMessageSendResult> GetGroupSendStatusAsync(Guid companyId, Guid groupId, Guid messageId)
+    {
+        EnsureConnected(companyId);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IGroupMessageService>()
+            .GetSendStatusAsync(companyId, groupId, _userId, messageId);
+    }
+
+    public async Task MarkGroupAsReadAsync(Guid companyId, Guid groupId, long timestamp)
+    {
+        EnsureConnected(companyId);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IGroupMessageService>()
+            .MarkAsReadAsync(companyId, groupId, _userId, timestamp);
     }
 
     public async Task BroadcastTypingAsync(Guid companyId, Guid receiverId)

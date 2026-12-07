@@ -85,6 +85,10 @@ public static class DependencyInjection
         services.AddScoped<IChatRepository, ChatRepository>();
         services.AddScoped<IChatConversationRepository, ChatConversationRepository>();
         services.AddScoped<IChatReportRepository, ChatReportRepository>();
+        services.AddScoped<IGroupConversationRepository, GroupConversationRepository>();
+        services.AddScoped<IGroupMessageRepository, GroupMessageRepository>();
+        services.AddScoped<IGroupMessageDispatchRepository, GroupMessageDispatchRepository>();
+        services.AddHostedService<GroupMessageOutboxProcessor>();
         services.AddScoped<ICompanyRepository, CompanyRepository>();
         
         return services;

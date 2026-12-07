@@ -11,11 +11,14 @@ public sealed class ChatReport : Entity
     public string ReportedUserName { get; private set; } = string.Empty;
     public string Description { get; private set; } = string.Empty;
     public string ExcerptsJson { get; private set; } = string.Empty;
+    public Guid? GroupId { get; private set; }
+    public string? GroupName { get; private set; }
 
     private ChatReport() { }
 
     public static ChatReport Create(Guid companyId, Guid reporterId, Guid reportedUserId,
-        string reporterName, string reportedUserName, string description, string excerptsJson) => new()
+        string reporterName, string reportedUserName, string description, string excerptsJson,
+        Guid? groupId = null, string? groupName = null) => new()
     {
         CompanyId = companyId,
         ReporterId = reporterId,
@@ -23,6 +26,8 @@ public sealed class ChatReport : Entity
         ReporterName = reporterName,
         ReportedUserName = reportedUserName,
         Description = description,
-        ExcerptsJson = excerptsJson
+        ExcerptsJson = excerptsJson,
+        GroupId = groupId,
+        GroupName = groupName
     };
 }

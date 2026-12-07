@@ -43,6 +43,13 @@ namespace ESEvents.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GroupName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<Guid>("ReportedUserId")
                         .HasColumnType("uuid");
 
@@ -121,6 +128,142 @@ namespace ESEvents.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("chat_conversations", (string)null);
+                });
+
+            modelBuilder.Entity("ESEvents.Domain.Chat.GroupConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsClosed")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("LastMessageTimestamp")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("LastQueuedTimestamp")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.ToTable("group_conversations", (string)null);
+                });
+
+            modelBuilder.Entity("ESEvents.Domain.Chat.GroupConversationMember", b =>
+                {
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsMuted")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("LastReadTimestamp")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("GroupId", "UserId");
+
+                    b.HasIndex("CompanyId", "UserId");
+
+                    b.HasIndex("GroupId", "CompanyId");
+
+                    b.ToTable("group_conversation_members", (string)null);
+                });
+
+            modelBuilder.Entity("ESEvents.Domain.Chat.GroupMessageDispatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("DeliveryCompleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("NextAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<Guid[]>("Recipients")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SenderName")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Timestamp")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GroupId", "CompanyId");
+
+                    b.HasIndex("CompanyId", "GroupId", "Timestamp")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "DeliveryCompleted", "NextAttemptAtUtc");
+
+                    b.ToTable("group_message_dispatches", (string)null);
                 });
 
             modelBuilder.Entity("ESEvents.Domain.Companies.Company", b =>
@@ -630,6 +773,41 @@ namespace ESEvents.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ESEvents.Domain.Chat.GroupConversation", b =>
+                {
+                    b.HasOne("ESEvents.Domain.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ESEvents.Domain.Chat.GroupConversationMember", b =>
+                {
+                    b.HasOne("ESEvents.Domain.Companies.CompanyMember", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ESEvents.Domain.Chat.GroupConversation", null)
+                        .WithMany("Members")
+                        .HasForeignKey("GroupId", "CompanyId")
+                        .HasPrincipalKey("Id", "CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ESEvents.Domain.Chat.GroupMessageDispatch", b =>
+                {
+                    b.HasOne("ESEvents.Domain.Chat.GroupConversation", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId", "CompanyId")
+                        .HasPrincipalKey("Id", "CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ESEvents.Domain.Companies.CompanyMember", b =>
                 {
                     b.HasOne("ESEvents.Domain.Companies.Company", null)
@@ -745,6 +923,11 @@ namespace ESEvents.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ESEvents.Domain.Chat.GroupConversation", b =>
+                {
+                    b.Navigation("Members");
                 });
 
             modelBuilder.Entity("ESEvents.Domain.Companies.Company", b =>

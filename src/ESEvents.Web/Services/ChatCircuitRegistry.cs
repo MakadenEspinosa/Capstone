@@ -13,7 +13,29 @@ public sealed class ChatCircuitRegistry(ILogger<ChatCircuitRegistry> logger)
         Action<string> UserOnline,
         Action<string> UserOffline,
         Action<string> UserTyping,
-        Action AccessRevoked);
+        Action AccessRevoked,
+        Action<GroupMessageDto>? GroupMessageReceived)
+    {
+        public GroupDeliveryTracker GroupDelivery { get; } = new();
+    }
+
+    private sealed class GroupDeliveryTracker
+    {
+        private readonly HashSet<Guid> received = [];
+        private readonly Queue<Guid> order = [];
+
+        public void Deliver(GroupMessageDto message, Action<GroupMessageDto> callback)
+        {
+            lock (received)
+            {
+                if (received.Contains(message.Id)) return;
+                callback(message);
+                received.Add(message.Id);
+                order.Enqueue(message.Id);
+                if (order.Count > 2000) received.Remove(order.Dequeue());
+            }
+        }
+    }
 
     private readonly ConcurrentDictionary<Guid, Registration> _registrations = new();
 
@@ -25,11 +47,12 @@ public sealed class ChatCircuitRegistry(ILogger<ChatCircuitRegistry> logger)
         Action<string> userOnline,
         Action<string> userOffline,
         Action<string> userTyping,
-        Action accessRevoked)
+        Action accessRevoked,
+        Action<GroupMessageDto>? groupMessageReceived = null)
     {
         var id = Guid.NewGuid();
         var registration = new Registration(
-            userId, companyId, messageReceived, messagesRead, userOnline, userOffline, userTyping, accessRevoked);
+            userId, companyId, messageReceived, messagesRead, userOnline, userOffline, userTyping, accessRevoked, groupMessageReceived);
         var isFirstConnection = !_registrations.Values.Any(item =>
             item.CompanyId == companyId && item.UserId == userId);
         _registrations[id] = registration;
@@ -53,6 +76,23 @@ public sealed class ChatCircuitRegistry(ILogger<ChatCircuitRegistry> logger)
         foreach (var registration in _registrations.Values.Where(item =>
                      item.CompanyId == companyId && item.UserId == recipientId))
             Notify(() => registration.UserTyping(senderId.ToString()));
+    }
+
+    public bool PublishGroupMessage(GroupMessageDto message, IReadOnlyCollection<Guid> recipients)
+    {
+        var delivered = true;
+        foreach (var registration in _registrations.Values.Where(item =>
+                     item.CompanyId == message.CompanyId && recipients.Contains(item.UserId)))
+            if (registration.GroupMessageReceived is { } callback)
+            {
+                try { registration.GroupDelivery.Deliver(message, callback); }
+                catch (Exception exception)
+                {
+                    logger.LogWarning(exception, "Group message {MessageId} circuit callback failed; will retry.", message.Id);
+                    delivered = false;
+                }
+            }
+        return delivered;
     }
 
     public void PublishMessagesRead(Guid companyId, Guid readerId, Guid senderId)

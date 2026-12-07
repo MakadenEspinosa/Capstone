@@ -3,6 +3,7 @@ using ESEvents.Application.Chat;
 using ESEvents.Application.Companies;
 using ESEvents.Domain.Chat;
 using ESEvents.Domain.Companies;
+using ESEvents.Application.Abstractions;
 using Moq;
 using Xunit;
 
@@ -18,6 +19,10 @@ public sealed class ChatReportServiceTests
     private readonly Mock<IChatRepository> messages = new();
     private readonly Mock<IChatConversationRepository> conversations = new();
     private readonly Mock<ICompanyRepository> companies = new();
+    private readonly Mock<IGroupConversationRepository> groups = new();
+    private readonly Mock<IGroupMessageRepository> groupMessages = new();
+    private readonly Mock<IUnitOfWork> work = new();
+    private readonly GroupConversation group;
     private readonly ChatReportService service;
 
     public ChatReportServiceTests()
@@ -47,7 +52,15 @@ public sealed class ChatReportServiceTests
         var (user1, user2) = reporter < reported ? (reporter, reported) : (reported, reporter);
         conversations.Setup(repo => repo.GetAsync(company.Id, user1, user2, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Conversation.Create(company.Id, user1, user2));
-        service = new ChatReportService(reports.Object, messages.Object, conversations.Object, companies.Object);
+        group = GroupConversation.Create(company.Id, reporter, "Test group", [reported, reviewer]);
+        groups.Setup(repo => repo.GetForUpdateAsync(company.Id, group.Id, It.IsAny<CancellationToken>())).ReturnsAsync(group);
+        companies.Setup(repo => repo.LockMembersForShareAsync(company.Id,
+            It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToArray());
+        work.Setup(unit => unit.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<CancellationToken, Task> action, CancellationToken ct) => action(ct));
+        service = new ChatReportService(reports.Object, messages.Object, conversations.Object, companies.Object,
+            groups.Object, groupMessages.Object, work.Object);
     }
 
     [Fact]
@@ -111,7 +124,7 @@ public sealed class ChatReportServiceTests
     public async Task Review_DoesNotReturnReportsAboutReviewerOrAnotherCompany()
     {
         var ownReport = ChatReport.Create(company.Id, reporter, reviewer, "Reporter", "Owner",
-            "Own report", "[]");
+            "Own report", "[]", group.Id, group.Name);
         var foreignReport = ChatReport.Create(Guid.NewGuid(), reporter, reported, "Reporter", "Reported",
             "Foreign report", "[]");
         var visibleReport = ChatReport.Create(company.Id, reporter, reported, "Reporter", "Reported",
@@ -124,5 +137,52 @@ public sealed class ChatReportServiceTests
         Assert.Equal("Visible report", Assert.Single(result).Description);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             service.GetForReviewerAsync(Guid.NewGuid(), reviewer));
+    }
+
+    [Fact]
+    public async Task GroupReportCopiesExactContextFromAnySenderWithSnapshotNames()
+    {
+        var message = new GroupMessageDto(Guid.NewGuid(), company.Id, group.Id, reviewer,
+            "Third participant", "Context not authored by the reported user", 123, DateTimeOffset.UtcNow);
+        groupMessages.Setup(repo => repo.GetMessageAsync(company.Id, group.Id, message.Timestamp, message.Id,
+            It.IsAny<CancellationToken>())).ReturnsAsync(message);
+        ChatReport? saved = null;
+        reports.Setup(repo => repo.AddAsync(It.IsAny<ChatReport>(), It.IsAny<CancellationToken>()))
+            .Callback<ChatReport, CancellationToken>((report, _) => saved = report).Returns(Task.CompletedTask);
+        await service.SubmitGroupAsync(company.Id, group.Id, reporter, reported, "Explanation",
+            [new(message.Id, message.Timestamp)]);
+        Assert.NotNull(saved);
+        Assert.Equal(group.Id, saved.GroupId);
+        Assert.Equal(group.Name, saved.GroupName);
+        var excerpt = Assert.Single(JsonSerializer.Deserialize<List<ChatReportExcerpt>>(saved.ExcerptsJson)!);
+        Assert.Equal(message.Content, excerpt.Content);
+        Assert.Equal("Third participant", excerpt.SenderName);
+        Assert.Equal(reviewer, excerpt.SenderId);
+    }
+
+    [Fact]
+    public async Task GroupReportRejectsUnavailableMessagesRemovedMembersAndForeignGroups()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SubmitGroupAsync(company.Id, group.Id,
+            reporter, reported, "Explanation", [new(Guid.NewGuid(), 123)]));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.SubmitGroupAsync(company.Id, Guid.NewGuid(),
+            reporter, reported, "Explanation", [new(Guid.NewGuid(), 123)]));
+        group.RemoveMember(reporter, reported);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SubmitGroupAsync(company.Id, group.Id,
+            reporter, reported, "Explanation", [new(Guid.NewGuid(), 123)]));
+        reports.Verify(repo => repo.AddAsync(It.IsAny<ChatReport>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GroupReportRejectsSelfDuplicatesAndMoreThanFiftyExcerpts()
+    {
+        var id = Guid.NewGuid();
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SubmitGroupAsync(company.Id, group.Id,
+            reporter, reporter, "Explanation", [new(id, 123)]));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SubmitGroupAsync(company.Id, group.Id,
+            reporter, reported, "Explanation", [new(id, 123), new(id, 123)]));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SubmitGroupAsync(company.Id, group.Id,
+            reporter, reported, "Explanation", Enumerable.Range(0, 51).Select(_ => new ReportMessageSelection(Guid.NewGuid(), 123)).ToArray()));
+        reports.Verify(repo => repo.AddAsync(It.IsAny<ChatReport>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

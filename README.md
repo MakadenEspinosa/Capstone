@@ -119,6 +119,79 @@ and remain available until an eligible administrator resolves and deletes the
 report, even after the original chat messages expire. Database backups may retain
 deleted reports until those backups expire.
 
+Choose **Group chats** in Chat to create and manage groups, read history, send
+messages, and report a participant. The **Direct chats** toggle returns to
+one-to-one conversations. Groups start with three to five
+participants from the same company. Any group member can rename the group, add
+members up to the five-person limit, remove members, or leave. Membership changes
+are serialized in PostgreSQL to enforce the limit under concurrent requests.
+Mute and close preferences are personal. Leaving or removal revokes group access;
+removal from the company also removes group memberships, so joining the company
+again does not automatically restore access. A group becomes permanently closed
+when its final participant leaves.
+
+The group menu supports renaming, adding/removing members, leaving, personal mute,
+and personal close. **Show closed groups** makes personal closed groups available
+to reopen without deleting history. Group reports require a description and 1 to
+50 explicitly selected available messages from any sender, not just the reported
+participant. Reports save group-name and excerpt-sender snapshots; the same
+company-admin review and reported-user exclusion rules apply.
+
+Group messages use a separate company/group Cassandra partition with 30-day
+retention. New and re-added members can read all available history. New messages
+reopen personal closed chats without changing mute preferences. History uses a
+timestamp/message-ID cursor; read watermarks never move backwards, and unread
+counts exclude the current user's messages and expired rows. Live delivery uses
+distinct group events in SignalR and the Blazor circuit registry, addressed only
+to current active participants. Membership is rechecked under locks after message
+metadata commits, so members removed before dispatch do not receive the message.
+
+Group sends first commit a durable PostgreSQL outbox entry and reserved timestamp.
+Callers must generate a message ID once and reuse that ID and content when retrying
+an uncertain send. Within the 30-day receipt window, repeated requests return the
+existing send rather than creating a duplicate; reusing an ID for different
+content or another sender is rejected. Send responses and the sender-only status
+lookup distinguish `Pending`, `Saved`, and `Failed`, with a separate flag for
+pending live notification. `Saved` means history persistence and its PostgreSQL
+metadata have committed, not that every device has displayed the message.
+
+The group interface saves message text and its stable retry ID in tab-scoped
+`sessionStorage` before submitting. Reloading restores unconfirmed sends with
+**Retry same send** controls; status polling removes confirmed saved drafts.
+**Dismiss saved send** removes only that browser draft, not a server-accepted
+message. Failed or expired drafts remain visible for explicit dismissal.
+Logging out does not clear saved draft text; clear tab storage on shared devices.
+Clearing storage or changing devices removes local retry controls, not accepted
+server work. Browser-storage failures visibly disable sending or retain the
+existing retry identity rather than submitting a new copy.
+
+The background worker waits two seconds when idle and drains due batches without
+that delay while work remains. It retries storage and notification
+failures with exponential backoff capped at five minutes. Pending sends survive app
+restarts. Persistence is ordered within each group so a failed earlier write cannot
+be skipped by a later read watermark; failed live notifications do not block later
+history writes. A Cassandra success followed by a PostgreSQL rollback is repaired
+using the same message ID and timestamp. Notification retries do not rewrite saved
+history and recheck current membership each time. A group closing before storage,
+or the original 30-day retention deadline expiring, cancels the pending send with
+an explicit failure status. Retries never renew that retention deadline.
+
+Completed outbox payloads are cleared; minimal idempotency receipts are removed
+after 30 days. Pending payloads are cleared when they expire or are canceled.
+Database backups may retain cleared payloads until those backups expire.
+Notifications are at-least-once: the circuit registry suppresses the last 2,000
+successfully delivered group-message IDs per subscription. The group interface
+merges history/live updates by message ID and refreshes every five seconds to
+recover missed updates; external SignalR clients must also merge by message ID,
+including after reconnecting. Offline users read saved history when reconnecting;
+there is no device-level acknowledgement guarantee. These changes apply to group
+messages, not the existing one-to-one send path.
+
+The databases still do not share an atomic distributed transaction; the outbox
+provides recoverable eventual consistency instead. The Blazor registry remains
+process-local, so multiple app instances would require distributed circuit
+delivery/revocation. No new AWS service is needed for this single-instance worker.
+
 For isolated local testing, `docker compose -f docker-compose.isolation-test.yml
 up -d --build` starts a separate application at `http://localhost:18080`, with
 its own PostgreSQL, Cassandra, and mail catcher. It uses separate Docker volumes
