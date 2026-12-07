@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @using System.Security.Claims
+@using ESEvents.Web.Components.Chat
 @inject IJSRuntime JavaScript
 @inject ILogger<MainLayout> Logger
 @inject ISnackbar Snackbar
@@ -11,6 +12,9 @@
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
+<AuthorizeView>
+    <Authorized><CallPanel /></Authorized>
+</AuthorizeView>
 
 <div class="workspace-shell">
     <aside id="workspace-navigation" class="workspace-sidebar @(navigationOpen ? "is-open" : "")" aria-label="Main navigation">

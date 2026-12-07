@@ -14,6 +14,7 @@
 @inject NavigationManager NavigationManager
 @inject ISnackbar Snackbar
 @inject IJSRuntime JavaScript
+@inject CallService Calls
 
 <PageTitle>Chat - ESEvents</PageTitle>
 
@@ -169,6 +170,7 @@
                         OnMuteChanged="SetMuteAsync"
                         OnClose="CloseConversationAsync"
                         OnReport="StartReport"
+                        OnCall="StartCall"
                         IsReporting="isReporting"
                         SelectedReportMessages="selectedReportMessages"
                         OnReportSelectionChanged="SetReportSelection"
@@ -316,6 +318,12 @@
         mobileChatOpen = false;
         focusMobileChat = false;
         focusMobileConversations = true;
+    }
+
+    private void StartCall(bool video)
+    {
+        if (selectedConversation is not null)
+            Calls.RequestStart(selectedConversation.OtherUserId, selectedConversation.OtherUserName, video);
     }
 
     private void ToggleGroups()

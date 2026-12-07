@@ -1,0 +1,2 @@
+turn/*.sh text eol=lf
+turn/*.conf text eol=lf

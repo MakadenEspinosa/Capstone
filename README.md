@@ -182,7 +182,7 @@ automatically before 60 seconds and must be at most 2 MiB. A secure context
 (HTTPS or localhost) and a browser with microphone and MediaRecorder support
 are required. The recorder accepts browser-generated WebM/Opus or MP4 audio;
 the server validates and converts it to MP3 for playback.
-Arbitrary audio-file uploads and voice calls are not included.
+Arbitrary audio-file uploads are not included.
 Leaving a conversation while recording cancels the recording and stops its
 microphone track.
 
@@ -196,6 +196,41 @@ FFmpeg must be available on the server's `PATH`; the Docker image installs it.
 For local runs outside Docker, install FFmpeg separately, including its MP3
 encoder. The voice-processing tests also require FFmpeg. Like image attachments,
 the per-clip limit is not an aggregate storage quota.
+
+### One-to-one calls
+
+Use the phone or video button in a direct conversation. Incoming calls appear
+while the signed-in application is open, including outside chat. Accept or
+decline the invitation; an unanswered call expires after 45 seconds. The first
+device to accept takes the call. Controls include mute, camera off for video
+calls, and hang up. Calls require microphone/camera permission and HTTPS or
+localhost. They do not ring when the browser is closed, and group calls are not
+supported. Calls are not recorded or stored by the application.
+
+Media is exchanged using WebRTC. Peers and any configured ICE servers can see
+network addresses. By default no external STUN or TURN server is configured:
+calls may work on a local network but fail across NATs or restrictive networks.
+Configure `Calls:IceServers` using ASP.NET Core configuration, for example:
+
+```json
+{
+  "Calls": {
+    "IceServers": [
+      { "Urls": ["stun:your-stun-host:3478"] },
+      { "Urls": ["turns:your-turn-host:5349"], "Username": "temporary-user", "Credential": "temporary-password" }
+    ]
+  }
+}
+```
+
+ICE server credentials are sent to signed-in browsers and must not be treated
+as secrets. The optional self-hosted TURN overlay issues short-lived credentials
+for each call without exposing its shared secret. See the [deployment
+runbook](DEPLOY.md#optional-self-hosted-turn-relay) for configuration, costs,
+networking, and limitations. The overlay is not enabled by default. Call
+coordination is in memory on a single application instance; restarts and
+circuit disconnects end calls. Multiple instances need shared coordination
+before calling can be scaled out.
 
 ### Group chat interface and delivery
 

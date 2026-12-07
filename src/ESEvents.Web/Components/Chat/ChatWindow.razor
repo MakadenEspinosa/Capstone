@@ -25,8 +25,10 @@
         </MudStack>
 
         <!-- Header Actions -->
-        <MudIconButton Icon="@Icons.Material.Filled.Call" Color="Color.Default" Size="Size.Small" />
-        <MudIconButton Icon="@Icons.Material.Filled.VideoCall" Color="Color.Default" Size="Size.Small" />
+        <MudIconButton Icon="@Icons.Material.Filled.Call" Color="Color.Default" Size="Size.Small"
+                       aria-label="Start voice call" OnClick="() => OnCall.InvokeAsync(false)" />
+        <MudIconButton Icon="@Icons.Material.Filled.VideoCall" Color="Color.Default" Size="Size.Small"
+                       aria-label="Start video call" OnClick="() => OnCall.InvokeAsync(true)" />
         <MudMenu Icon="@Icons.Material.Filled.MoreVert" AriaLabel="Conversation options" Size="Size.Small">
             <MudMenuItem OnClick="() => OnMuteChanged.InvokeAsync(!Conversation.IsMuted)">
                 @(Conversation.IsMuted ? "Unmute future alerts" : "Mute future alerts")
@@ -160,6 +162,9 @@
 
     [Parameter]
     public EventCallback OnReport { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnCall { get; set; }
 
     [Parameter]
     public bool IsReporting { get; set; }

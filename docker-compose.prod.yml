@@ -88,8 +88,6 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      chatattachments:
-        name: ese-events-prod-chat-attachments
       - ./nginx/production.conf:/etc/nginx/conf.d/default.conf:ro
       - letsencrypt:/etc/letsencrypt:ro
       - certbot_webroot:/var/www/certbot:ro
@@ -116,6 +114,8 @@ volumes:
     name: ese-events-prod-cassandra
   dataprotectionkeys:
     name: ese-events-prod-dataprotection
+  chatattachments:
+    name: ese-events-prod-chat-attachments
   letsencrypt:
     name: ese-events-prod-letsencrypt
   certbot_webroot:

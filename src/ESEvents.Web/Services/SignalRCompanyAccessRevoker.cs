@@ -6,10 +6,12 @@ namespace ESEvents.Web.Services;
 
 public sealed class SignalRCompanyAccessRevoker(
     IHubContext<ChatHub> hub,
-    ChatCircuitRegistry circuits) : ICompanyAccessRevoker
+    ChatCircuitRegistry circuits,
+    CallCoordinator calls) : ICompanyAccessRevoker
 {
     public async Task RevokeAsync(Guid companyId, Guid userId, CancellationToken ct = default)
     {
+        calls.Revoke(companyId, userId);
         var connections = ChatHub.GetConnections(companyId, userId);
         if (connections.Count > 0)
             await hub.Clients.Group(ChatHub.CompanyGroup(companyId)).SendAsync("UserOffline", userId, ct);

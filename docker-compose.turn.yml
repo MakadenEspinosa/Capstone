@@ -1,0 +1,36 @@
+services:
+  userapi:
+    environment:
+      Calls__Turn__Host: ${TURN_HOST:?Set TURN_HOST to the relay DNS name or IPv4 address}
+      Calls__Turn__SecretFile: /run/secrets/turn_auth_secret
+    secrets:
+      - turn_auth_secret
+
+  turn:
+    image: coturn/coturn:4.19.2-r0-alpine
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      # The image's turnserver binary has this file capability.
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /var/lib/coturn
+    environment:
+      TURN_PUBLIC_IP: ${TURN_PUBLIC_IP:?Set TURN_PUBLIC_IP to the EC2 public IPv4 address}
+      TURN_PRIVATE_IP: ${TURN_PRIVATE_IP:?Set TURN_PRIVATE_IP to the EC2 private IPv4 address}
+    secrets:
+      - turn_auth_secret
+    volumes:
+      - ./turn/turnserver.conf:/etc/coturn/turnserver-base.conf:ro
+      - ./turn/start.sh:/usr/local/bin/start-esevents-turn.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/start-esevents-turn.sh"]
+
+secrets:
+  turn_auth_secret:
+    file: ${TURN_SECRET_FILE:?Set TURN_SECRET_FILE to the server-only secret file}

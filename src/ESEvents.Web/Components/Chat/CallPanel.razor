@@ -1,0 +1,279 @@
+@implements IAsyncDisposable
+@inject CallService Calls
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject ILogger<CallPanel> Logger
+@inject NavigationManager Navigation
+
+<div class="call-panel" style="@(phase == "idle" ? "display:none" : null)" role="region" aria-label="Call controls">
+    <MudText Typo="Typo.subtitle1"><strong>@peerName</strong></MudText>
+    <MudText Typo="Typo.body2" aria-live="polite">@StatusText</MudText>
+    <div class="call-video" style="@(video && phase != "incoming" ? null : "display:none")">
+        <video id="call-remote-video" autoplay playsinline></video>
+        <video id="call-local-video" autoplay playsinline muted></video>
+    </div>
+    <audio id="call-remote-audio" autoplay></audio>
+    @if (phase == "incoming")
+    {
+        <MudButton Color="Color.Success" Variant="Variant.Filled" OnClick="AcceptAsync">Accept</MudButton>
+        <MudButton Color="Color.Error" OnClick="EndAsync">Decline</MudButton>
+    }
+    else if (phase != "idle")
+    {
+        <MudButton OnClick="ToggleMuteAsync" Disabled="@(!mediaReady)">@(muted ? "Unmute" : "Mute")</MudButton>
+        @if (video)
+        {
+            <MudButton OnClick="ToggleCameraAsync" Disabled="@(!mediaReady)">@(cameraOff ? "Turn camera on" : "Turn camera off")</MudButton>
+        }
+        <MudButton Color="Color.Error" Variant="Variant.Filled" OnClick="EndAsync">End call</MudButton>
+    }
+</div>
+
+@code {
+    private DotNetObjectReference<CallPanel>? reference;
+    private Guid callId;
+    private Guid peerId;
+    private string peerName = "";
+    private string phase = "idle";
+    private bool video;
+    private bool mediaReady;
+    private bool muted;
+    private bool cameraOff;
+    private bool disposed;
+    private string StatusText => phase switch
+    {
+        "incoming" => $"Incoming {(video ? "video" : "voice")} call",
+        "preparing" => "Waiting for device permission...",
+        "ringing" => "Calling...",
+        "connecting" => "Connecting...",
+        "connected" => "Connected",
+        _ => ""
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        Calls.EventReceived += OnCallEvent;
+        Calls.StartRequested += OnStartRequested;
+        Navigation.LocationChanged += OnLocationChanged;
+        reference = DotNetObjectReference.Create(this);
+        try
+        {
+            await JS.InvokeVoidAsync("eseventsCalls.initialize", reference);
+            await Calls.ConnectAsync();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not initialize calling.");
+            Snackbar.Add("Calling could not connect. Refresh the page to try again.", Severity.Error);
+        }
+    }
+
+    private void OnStartRequested(Guid recipient, string name, bool withVideo) =>
+        _ = InvokeAsync(() => StartAsync(recipient, name, withVideo));
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) =>
+        _ = InvokeAsync(ConnectAfterNavigationAsync);
+
+    private async Task ConnectAfterNavigationAsync()
+    {
+        if (disposed || Calls.IsConnected) return;
+        try { await Calls.ConnectAsync(); }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Could not reconnect calling after navigation.");
+            Snackbar.Add("Calling could not connect. Refresh the page to try again.", Severity.Warning);
+        }
+    }
+
+    private async Task StartAsync(Guid recipient, string name, bool withVideo)
+    {
+        if (phase != "idle")
+        {
+            Snackbar.Add("Finish your current call first.", Severity.Warning);
+            return;
+        }
+        await ConnectAfterNavigationAsync();
+        if (!Calls.IsConnected)
+        {
+            Snackbar.Add("Calling is unavailable. Refresh the page and check your company membership.", Severity.Warning);
+            return;
+        }
+        callId = Guid.NewGuid();
+        var id = callId;
+        peerId = recipient;
+        peerName = name;
+        video = withVideo;
+        phase = "preparing";
+        StateHasChanged();
+        try
+        {
+            var servers = await Calls.GetIceServersAsync(recipient);
+            if (callId != id) return;
+            await JS.InvokeVoidAsync("eseventsCalls.prepare", video, servers);
+            if (callId != id) return;
+            mediaReady = true;
+            phase = "ringing";
+            await Calls.StartAsync(id, recipient, video);
+            if (callId != id)
+            {
+                try { Calls.End(id); }
+                catch (InvalidOperationException) { }
+            }
+            StateHasChanged();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Could not start call.");
+            if (callId == id)
+            {
+                await ResetAsync();
+                Snackbar.Add("Could not start the call. Check device permissions and whether the person is available.", Severity.Error);
+            }
+        }
+    }
+
+    private async Task AcceptAsync()
+    {
+        var id = callId;
+        phase = "preparing";
+        try
+        {
+            var servers = await Calls.GetIceServersAsync(peerId);
+            if (callId != id) return;
+            await JS.InvokeVoidAsync("eseventsCalls.prepare", video, servers);
+            if (callId != id) return;
+            mediaReady = true;
+            phase = "connecting";
+            await Calls.AcceptAsync(id, peerId);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Could not accept call.");
+            if (callId == id)
+            {
+                await EndAsync();
+                Snackbar.Add("Could not accept the call. Check your device permissions.", Severity.Error);
+            }
+        }
+    }
+
+    private void OnCallEvent(CallEvent message) => _ = InvokeAsync(() => HandleEventAsync(message));
+
+    private async Task HandleEventAsync(CallEvent message)
+    {
+        if (disposed) return;
+        try
+        {
+            if (message.Kind == "incoming" && phase == "idle")
+            {
+                callId = message.CallId;
+                peerId = message.PeerId;
+                peerName = message.PeerName ?? "A colleague";
+                video = message.Video;
+                phase = "incoming";
+            }
+            else if (message.Kind is "revoked" or "disconnected" || (message.CallId == callId && message.Kind is "ended" or "dismissed"))
+            {
+                if (phase != "idle")
+                {
+                    await ResetAsync();
+                    if (message.Kind != "dismissed") Snackbar.Add("The call ended.", Severity.Info);
+                }
+            }
+            else if (message.CallId == callId && message.Kind == "accepted")
+            {
+                phase = "connecting";
+                await JS.InvokeVoidAsync("eseventsCalls.offer");
+            }
+            else if (message.CallId == callId && message.Kind == "signal")
+            {
+                await JS.InvokeVoidAsync("eseventsCalls.receive", message.Payload);
+            }
+            StateHasChanged();
+        }
+        catch (Exception exception) when (exception is JSException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            Logger.LogWarning(exception, "Call setup failed.");
+            await EndAsync();
+            Snackbar.Add("The call could not connect.", Severity.Error);
+        }
+    }
+
+    [JSInvokable]
+    public async Task SendSignal(string payload) => await Calls.SignalAsync(callId, peerId, payload);
+
+    [JSInvokable]
+    public Task CheckCall()
+    {
+        if (disposed || !Calls.IsConnected || phase == "idle")
+            throw new InvalidOperationException("The call is no longer active.");
+        return Task.CompletedTask;
+    }
+
+    [JSInvokable]
+    public async Task CallStateChanged(string state)
+    {
+        if (state == "connected" && phase != "idle")
+        {
+            phase = "connected";
+            await InvokeAsync(StateHasChanged);
+        }
+        else if (state == "failed" && phase != "idle")
+        {
+            await InvokeAsync(async () =>
+            {
+                await EndAsync();
+                Snackbar.Add("The call disconnected. A TURN relay may be needed on your network.", Severity.Warning);
+            });
+        }
+    }
+
+    private async Task ToggleMuteAsync()
+    {
+        muted = !muted;
+        await JS.InvokeVoidAsync("eseventsCalls.setMuted", muted);
+    }
+
+    private async Task ToggleCameraAsync()
+    {
+        cameraOff = !cameraOff;
+        await JS.InvokeVoidAsync("eseventsCalls.setCameraOff", cameraOff);
+    }
+
+    private async Task EndAsync()
+    {
+        var id = callId;
+        try { if (id != Guid.Empty) Calls.End(id); }
+        catch (InvalidOperationException) { }
+        await ResetAsync();
+    }
+
+    private async Task ResetAsync()
+    {
+        callId = Guid.Empty;
+        peerId = Guid.Empty;
+        phase = "idle";
+        mediaReady = muted = cameraOff = false;
+        try { await JS.InvokeVoidAsync("eseventsCalls.stop"); }
+        catch (JSDisconnectedException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        Calls.EventReceived -= OnCallEvent;
+        Calls.StartRequested -= OnStartRequested;
+        Navigation.LocationChanged -= OnLocationChanged;
+        if (reference is not null) await EndAsync();
+        reference?.Dispose();
+    }
+
+}
+
+<style>
+.call-panel { position: fixed; right: 1rem; bottom: 1rem; z-index: 1500; width: min(360px, calc(100vw - 2rem)); padding: 1rem; border-radius: .75rem; background: var(--mud-palette-surface); color: var(--mud-palette-text-primary); box-shadow: 0 4px 24px #0005; }
+.call-video { position: relative; margin: .5rem 0; background: #111; border-radius: .4rem; overflow: hidden; }
+.call-video video { width: 100%; max-height: 260px; object-fit: contain; }
+#call-local-video { position: absolute; width: 28%; height: auto; right: .5rem; bottom: .5rem; border-radius: .3rem; }
+</style>
