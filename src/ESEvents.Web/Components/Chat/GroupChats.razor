@@ -24,17 +24,33 @@
 }
 @if (creating)
 {
-    <MudPaper Outlined="true" Class="pa-3 mb-3">
+    <MudPaper Outlined="true" Class="group-create-panel pa-4 mb-3">
         <MudText Typo="Typo.h6">Create a group</MudText>
-        <MudText>Choose two to four other company members (three to five people including you).</MudText>
-        <MudTextField T="string" Label="Group name" @bind-Value="newName" MaxLength="100" Immediate="true" />
-        @foreach (var member in companyMembers)
-        {
-            <MudCheckBox T="bool" Label="@($"{member.FirstName} {member.LastName}")"
-                         Value="newMembers.Contains(member.UserId)"
-                         Disabled="@(busy || (newMembers.Count >= 4 && !newMembers.Contains(member.UserId)))"
-                         ValueChanged="value => SelectNewMember(member.UserId, value)" />
-        }
+        <MudText Typo="Typo.body2" Class="mb-3">Choose two to four other company members (three to five people including you).</MudText>
+        <MudPaper Outlined="true" Elevation="0" Class="group-name-panel pa-3 mb-3">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Name your group</MudText>
+            <MudTextField T="string" Label="Group name" @bind-Value="newName" MaxLength="100" Immediate="true"
+                          Variant="Variant.Outlined" Disabled="busy" />
+        </MudPaper>
+        <MudAutocomplete T="Guid?" @ref="memberPicker" Label="Find company members" Placeholder="Search by name"
+                         Value="@((Guid?)null)" ValueChanged="SelectNewMemberAsync"
+                         SearchFunc="SearchNewMembersAsync" ToStringFunc="CompanyMemberName"
+                         Variant="Variant.Outlined" Dense="true" Clearable="true"
+                         MinCharacters="0" OpenOnFocus="true" ResetValueOnEmptyText="true"
+                         Disabled="@(busy || newMembers.Count >= 4)">
+            <NoItemsTemplate>
+                <MudText Class="pa-3">No matching members available.</MudText>
+            </NoItemsTemplate>
+        </MudAutocomplete>
+        <div class="group-member-selection" role="group" aria-label="Selected group members">
+            @foreach (var memberId in newMembers)
+            {
+                <MudChip T="Guid" Value="memberId" OnClose="() => RemoveNewMember(memberId)" Disabled="busy" @key="memberId">
+                    @CompanyMemberName(memberId)
+                </MudChip>
+            }
+        </div>
+        <MudText Typo="Typo.caption" Class="d-block mb-3" aria-live="polite">@newMembers.Count of 4 selected. You are included automatically.</MudText>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateAsync"
                    Disabled="@(busy || newMembers.Count < 2 || string.IsNullOrWhiteSpace(newName))">Create group</MudButton>
         <MudButton Disabled="busy" OnClick="() => creating = false">Cancel</MudButton>
@@ -78,7 +94,7 @@
             <div class="@($"chat-window-content group-chat-content {(reporting ? "chat-report-active" : "")}")"
                  @ref="chatHeading" tabindex="-1" role="region" aria-label="@($"Group conversation {selected.Name}")">
                 <MudButton Class="mobile-chat-back" StartIcon="@Icons.Material.Filled.ArrowBack" OnClick="Back">Groups</MudButton>
-                <MudStack Row="true" AlignItems="AlignItems.Center" Class="pa-3" Spacing="2">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="group-chat-header pa-3" Spacing="2">
                     <div class="flex-grow-1">
                         <MudText Typo="Typo.h6">@selected.Name</MudText>
                         <MudText Typo="Typo.caption">@string.Join(", ", selected.Members.Select(member => member.Name))</MudText>
@@ -133,6 +149,17 @@
                             <div>
                                 <MudText Typo="Typo.caption"><strong>@message.SenderName</strong></MudText>
                                 <MudText Class="group-message-text">@message.Content</MudText>
+                                @if (message.AttachmentId is Guid attachmentId)
+                                {
+                                    @if (message.Content == "Voice message")
+                                    {
+                                        <ChatVoice AttachmentId="attachmentId" @key="attachmentId" />
+                                    }
+                                    else
+                                    {
+                                        <ChatImage AttachmentId="attachmentId" @key="attachmentId" />
+                                    }
+                                }
                                 <MudText Typo="Typo.caption">@MessageTime(message.CreatedAtUtc)</MudText>
                             </div>
                         </div>
@@ -165,6 +192,7 @@
                     </MudPaper>
                 }
                 <MessageInput @key="selected.Id" OnSendMessage="SendAsync" OnReconnect="OnReconnect"
+                              CompanyId="CompanyId" UserId="CurrentUserId" GroupId="selected.Id" OnSendImage="SendImageAsync" OnSendVoice="SendVoiceAsync" VoiceActive="IsActive"
                               IsConnected="@(ChatConnection.IsConnected && draftsReady)" IsLoading="busy" />
             </div>
         }
@@ -178,7 +206,7 @@
     [Parameter] public bool IsActive { get; set; }
     [Parameter] public EventCallback OnReconnect { get; set; }
 
-    public sealed record SendDraft(Guid Id, Guid GroupId, string Content, DateTime CreatedAtUtc);
+    public sealed record SendDraft(Guid Id, Guid GroupId, string Content, DateTime CreatedAtUtc, bool IsImage = false, bool IsVoice = false);
     private readonly CancellationTokenSource lifetime = new();
     private List<GroupConversationDto> groups = [];
     private List<CompanyMemberDto> companyMembers = [];
@@ -189,6 +217,7 @@
     private readonly Dictionary<Guid, int> unread = [];
     private readonly HashSet<Guid> newMembers = [];
     private readonly HashSet<Guid> reportSelections = [];
+    private MudAutocomplete<Guid?>? memberPicker;
     private GroupConversationDto? selected;
     private GroupMessageCursor? cursor;
     private Task? poll;
@@ -306,7 +335,32 @@
     }
 
     private void StartCreation() { creating = true; newName = string.Empty; newMembers.Clear(); }
-    private void SelectNewMember(Guid id, bool value) { if (value) newMembers.Add(id); else newMembers.Remove(id); }
+    private Task<IEnumerable<Guid?>> SearchNewMembersAsync(string value, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IEnumerable<Guid?> results = companyMembers
+            .Where(member => !newMembers.Contains(member.UserId) &&
+                $"{member.FirstName} {member.LastName}".Contains(value ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+            .Select(member => (Guid?)member.UserId);
+        return Task.FromResult(results);
+    }
+    private string CompanyMemberName(Guid? id)
+    {
+        var member = companyMembers.FirstOrDefault(member => member.UserId == id);
+        return member is null ? string.Empty : $"{member.FirstName} {member.LastName}".Trim();
+    }
+    private async Task SelectNewMemberAsync(Guid? id)
+    {
+        if (id is null || busy) return;
+        if (newMembers.Count >= 4)
+        {
+            Snackbar.Add("Choose at most four other members.", Severity.Warning);
+            return;
+        }
+        newMembers.Add(id.Value);
+        if (memberPicker is not null) await memberPicker.ClearAsync();
+    }
+    private void RemoveNewMember(Guid id) => newMembers.Remove(id);
     private async Task ChangeClosedFilterAsync(bool value) { showClosed = value; await RefreshAsync(); }
     private void Back() { selected = null; messages.Clear(); cursor = null; managing = false; CancelReport(); }
     private void OpenManagement() { managing = true; rename = selected!.Name; addUser = null; }
@@ -457,14 +511,21 @@
         : "Send not confirmed. Retry this same send, not a new copy.";
 
     private async Task SendAsync(string content)
+        => await SendCoreAsync(content, null, false);
+
+    private Task SendImageAsync(Guid imageId) => SendCoreAsync("Shared image", imageId, false);
+    private Task SendVoiceAsync(Guid voiceId) => SendCoreAsync("Voice message", voiceId, true);
+
+    private async Task SendCoreAsync(string content, Guid? attachmentId, bool voice)
     {
         if (selected is null || busy || !draftsReady || !ChatConnection.IsConnected)
             throw new InvalidOperationException("Group sending is not ready.");
-        var draft = drafts.FirstOrDefault(item => item.GroupId == selected.Id && item.Content == content &&
-            !sendStatuses.ContainsKey(item.Id) && !DraftExpired(item));
+        var draft = attachmentId.HasValue ? drafts.FirstOrDefault(item => item.Id == attachmentId)
+            : drafts.FirstOrDefault(item => !item.IsImage && !item.IsVoice && item.GroupId == selected.Id && item.Content == content &&
+                !sendStatuses.ContainsKey(item.Id) && !DraftExpired(item));
         if (draft is null)
         {
-            draft = new SendDraft(Guid.NewGuid(), selected.Id, content, DateTime.UtcNow);
+            draft = new SendDraft(attachmentId ?? Guid.NewGuid(), selected.Id, content, DateTime.UtcNow, attachmentId.HasValue && !voice, voice);
             drafts.Add(draft);
             try { await SaveDraftsAsync(); }
             catch (Exception exception)
@@ -478,8 +539,7 @@
         busy = true;
         try
         {
-            sendStatuses[draft.Id] = await ChatConnection.SendGroupMessageAsync(CompanyId, draft.GroupId, draft.Id, draft.Content);
-            Snackbar.Add("Message queued. Its saved status will update automatically.", Severity.Info);
+            sendStatuses[draft.Id] = await SubmitDraftAsync(draft);
         }
         catch (Exception exception)
         {
@@ -493,8 +553,16 @@
     private Task RetryAsync(SendDraft draft) => ActionAsync(async () =>
     {
         await SaveDraftsAsync();
-        sendStatuses[draft.Id] = await ChatConnection.SendGroupMessageAsync(CompanyId, draft.GroupId, draft.Id, draft.Content);
+        sendStatuses[draft.Id] = await SubmitDraftAsync(draft);
     }, "Could not confirm the saved send. Its retry ID has been kept.");
+
+    private Task<GroupMessageSendResult> SubmitDraftAsync(SendDraft draft) => draft.IsVoice
+        ? WithService<IGroupMessageService, GroupMessageSendResult>(service =>
+            service.SendVoiceAsync(CompanyId, draft.GroupId, CurrentUserId, draft.Id, lifetime.Token))
+        : draft.IsImage
+        ? WithService<IGroupMessageService, GroupMessageSendResult>(service =>
+            service.SendImageAsync(CompanyId, draft.GroupId, CurrentUserId, draft.Id, lifetime.Token))
+        : ChatConnection.SendGroupMessageAsync(CompanyId, draft.GroupId, draft.Id, draft.Content);
 
     private async Task DiscardAsync(SendDraft draft)
     {
@@ -562,10 +630,15 @@
 }
 
 <style>
-.group-chat-content { min-height: 500px; }
+.group-create-panel { max-width: 48rem; border-radius: 12px; background: var(--surface); }
+.group-name-panel { background: var(--surface-subtle); border-color: var(--line); }
+.group-member-selection { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+.group-chat-content { min-height: 500px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.group-chat-content.chat-report-active { overflow-y: auto; }
+.group-chat-header { flex-shrink: 0; border-bottom: 1px solid var(--line); }
 .group-toolbar { flex-wrap: wrap; }
 .group-chat-content .flex-grow-1 { min-width: 0; overflow-wrap: anywhere; }
-.group-message-list { flex: 1; min-height: 100px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+.group-message-list { flex: 1; min-height: 100px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--surface-subtle); }
 .group-message { display: flex; align-items: center; align-self: flex-start; max-width: 90%; padding: 10px; border-radius: 10px; background: var(--mud-palette-background-gray); }
 .group-message-own { align-self: flex-end; background: var(--mud-palette-primary); color: var(--mud-palette-primary-text); }
 .group-message-text { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -1,0 +1,226 @@
+@using System.Text.Json
+@implements IAsyncDisposable
+@inject IServiceScopeFactory Scopes
+@inject IJSRuntime JavaScript
+@inject ILogger<ChatVoiceInput> Logger
+
+<div class="chat-image-composer">
+    @if (!recording && previewUrl is null && draft is null)
+    {
+        <MudButton StartIcon="@Icons.Material.Filled.Mic" OnClick="StartAsync" Disabled="@(Disabled || busy || !storageReady)">Record voice clip</MudButton>
+    }
+    @if (recording)
+    {
+        <MudText role="status">Recording... Stops automatically before 60 seconds.</MudText>
+        <MudButton OnClick="StopAsync" Disabled="busy">Stop recording</MudButton>
+        <MudButton OnClick="DismissAsync" Disabled="busy">Cancel</MudButton>
+    }
+    @if (previewUrl is not null || draft is not null)
+    {
+        <div class="chat-image-selection">
+            @if (previewUrl is not null) { <audio controls src="@previewUrl" aria-label="Voice recording preview"></audio> }
+            <MudText Typo="Typo.caption">One clip per message, up to 60 seconds and 2 MB. Expires after 30 days.</MudText>
+            <MudButton OnClick="SendAsync" Disabled="@(Disabled || busy || !storageReady)" Color="Color.Primary">
+                @(draft is null ? "Send voice clip" : "Retry same voice clip")
+            </MudButton>
+            <MudButton OnClick="DismissAsync" Disabled="busy">Dismiss</MudButton>
+            @if (draft is not null) { <MudText Typo="Typo.caption">Dismiss does not cancel a server-accepted message.</MudText> }
+            @if (busy) { <MudText role="status">Processing and sending voice clip...</MudText> }
+        </div>
+    }
+    @if (error is not null) { <MudAlert Severity="Severity.Error" Dense="true">@error</MudAlert> }
+</div>
+
+@code {
+    [Parameter] public Guid CompanyId { get; set; }
+    [Parameter] public Guid UserId { get; set; }
+    [Parameter] public Guid? ReceiverId { get; set; }
+    [Parameter] public Guid? GroupId { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool IsActive { get; set; } = true;
+    [Parameter] public int ResetVersion { get; set; }
+    [Parameter] public EventCallback<Guid> OnSendVoice { get; set; }
+    public sealed record VoiceDraft(Guid Id);
+
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly string recorderId = Guid.NewGuid().ToString("N");
+    private DotNetObjectReference<ChatVoiceInput>? callback;
+    private VoiceDraft? draft;
+    private string? previewUrl, mimeType, error;
+    private bool recording, starting, busy, storageReady;
+    private int lastResetVersion;
+    private Guid uploadId;
+    private string StorageKey => $"esevents-voice-send:{CompanyId:D}:{UserId:D}:{(GroupId.HasValue ? "group" : "direct")}:{ReceiverId ?? GroupId:D}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var shouldCancel = !IsActive || ResetVersion != lastResetVersion;
+        lastResetVersion = ResetVersion;
+        if (shouldCancel && (recording || starting))
+        {
+            try
+            {
+                await JavaScript.InvokeVoidAsync("eseventsVoice.cancel", recorderId);
+                recording = false;
+                error = "Recording was cancelled because you left the conversation.";
+            }
+            catch (JSException exception)
+            {
+                Logger.LogWarning(exception, "Could not cancel recording after leaving the conversation");
+                error = "Could not cancel recording. Close this tab to stop the microphone.";
+            }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var json = await JavaScript.InvokeAsync<string?>("eseventsGroupDrafts.load", StorageKey);
+            draft = string.IsNullOrEmpty(json) || json == "[]" ? null : JsonSerializer.Deserialize<VoiceDraft>(json);
+            if (draft is not null && draft.Id == Guid.Empty) throw new InvalidDataException("Invalid saved voice send.");
+            storageReady = true;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not restore voice send identity");
+            error = "Voice sending is unavailable because tab storage could not be read. Reload to try again.";
+        }
+        StateHasChanged();
+    }
+
+    private async Task StartAsync()
+    {
+        busy = true;
+        starting = true;
+        error = null;
+        try
+        {
+            callback ??= DotNetObjectReference.Create(this);
+            recording = await JavaScript.InvokeAsync<bool>("eseventsVoice.start", lifetime.Token, recorderId, callback);
+        }
+        catch (Exception exception) when (exception is JSException or OperationCanceledException)
+        {
+            Logger.LogWarning(exception, "Could not start voice recording");
+            error = "Could not start recording. Allow microphone access and use a supported browser over HTTPS or localhost.";
+            try { await JavaScript.InvokeVoidAsync("eseventsVoice.cancel", recorderId); }
+            catch (JSDisconnectedException disconnected) { Logger.LogDebug(disconnected, "Recorder disconnected during startup"); }
+        }
+        finally { starting = false; busy = false; }
+    }
+
+    private async Task StopAsync()
+    {
+        try { await JavaScript.InvokeVoidAsync("eseventsVoice.stop", recorderId); }
+        catch (JSException exception)
+        {
+            Logger.LogWarning(exception, "Could not stop voice recording");
+            recording = false;
+            error = "Recording stopped unexpectedly. Please try again.";
+        }
+    }
+
+    [JSInvokable]
+    public Task RecordingStopped(string url, long size, string type) => InvokeAsync(async () =>
+    {
+        recording = false;
+        if (size is <= 0 or > ChatVoiceProcessor.MaxUploadBytes)
+        {
+            await JavaScript.InvokeVoidAsync("eseventsVoice.cancel", recorderId);
+            error = "The recording is empty or exceeds 2 MB. Please record another.";
+        }
+        else
+        {
+            previewUrl = url;
+            mimeType = type;
+            uploadId = Guid.NewGuid();
+        }
+        StateHasChanged();
+    });
+
+    [JSInvokable]
+    public Task RecordingFailed() => InvokeAsync(() =>
+    {
+        recording = false;
+        error = "Recording failed. Please try again.";
+        StateHasChanged();
+    });
+
+    private async Task SendAsync()
+    {
+        if (busy || Disabled || !storageReady || (previewUrl is null && draft is null)) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (draft is null)
+            {
+                await using var reference = await JavaScript.InvokeAsync<IJSStreamReference>("eseventsVoice.stream", recorderId);
+                await using var stream = await reference.OpenReadStreamAsync(ChatVoiceProcessor.MaxUploadBytes, lifetime.Token);
+                using var scope = Scopes.CreateScope();
+                var id = await scope.ServiceProvider.GetRequiredService<ChatVoiceUploadService>().UploadAsync(
+                    uploadId, CompanyId, UserId, ReceiverId, GroupId, stream, mimeType!, lifetime.Token);
+                draft = new VoiceDraft(id);
+            }
+            await JavaScript.InvokeVoidAsync("eseventsGroupDrafts.save", StorageKey, JsonSerializer.Serialize(draft));
+            await OnSendVoice.InvokeAsync(draft.Id);
+            await JavaScript.InvokeVoidAsync("eseventsGroupDrafts.save", StorageKey, "");
+            await JavaScript.InvokeVoidAsync("eseventsVoice.cancel", recorderId);
+            previewUrl = null;
+            draft = null;
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Voice upload or send could not be confirmed");
+            error = exception is InvalidDataException ? exception.Message
+                : "Voice send could not be confirmed. Retry the same clip; do not record a new copy.";
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DismissAsync()
+    {
+        if (recording)
+        {
+            try
+            {
+                await JavaScript.InvokeVoidAsync("eseventsVoice.cancel", recorderId);
+                recording = false;
+                error = null;
+            }
+            catch (JSException exception)
+            {
+                Logger.LogError(exception, "Could not cancel voice recording");
+                error = "Could not cancel recording. Close this tab to stop the microphone.";
+            }
+            return;
+        }
+        if (draft is not null && !await JavaScript.InvokeAsync<bool>("confirm",
+            "Dismiss this voice send? It does not cancel an accepted message. Check history before sending a new copy.")) return;
+        try
+        {
+            await JavaScript.InvokeVoidAsync("eseventsGroupDrafts.save", StorageKey, "");
+            await JavaScript.InvokeVoidAsync("eseventsVoice.cancel", recorderId);
+            recording = false;
+            previewUrl = null;
+            draft = null;
+            error = null;
+        }
+        catch (JSException exception)
+        {
+            Logger.LogError(exception, "Could not dismiss saved voice send");
+            error = "Could not clear this voice send. Its retry ID has been kept.";
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        lifetime.Cancel();
+        try { await JavaScript.InvokeVoidAsync("eseventsVoice.cancel", recorderId); }
+        catch (JSDisconnectedException) { }
+        callback?.Dispose();
+        lifetime.Dispose();
+    }
+}

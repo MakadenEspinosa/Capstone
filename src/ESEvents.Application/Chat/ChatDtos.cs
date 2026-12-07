@@ -16,6 +16,7 @@ public class ChatMessageDto
     public bool IsRead { get; set; }
     public DateTime? ReadAtUtc { get; set; }
     public bool IsDeleted { get; set; }
+    public Guid? AttachmentId { get; set; }
 }
 
 /// <summary>

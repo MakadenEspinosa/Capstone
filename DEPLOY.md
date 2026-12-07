@@ -50,6 +50,19 @@ Edit `.env.production` on the instance:
   the [profile image storage instructions](README.md#profile-image-storage),
   including the IMDSv2 container hop-limit requirement.
 
+  Chat image attachments default to a separate persistent local Docker volume.
+  Keep that volume in your backup plan and monitor free disk space. To opt into
+  private S3 attachment storage, configure `CHAT_ATTACHMENTS_PROVIDER=S3` and
+  `CHAT_ATTACHMENTS_S3_BUCKET`, then grant the EC2 role object read/write/delete
+  access only to that bucket's `chat-attachments/*` prefix. Profile-image prefix
+  permissions alone are insufficient. Do not enable S3 until the bucket/IAM change
+  and its costs are approved. See [chat image sharing](README.md#chat-image-sharing)
+  for upload limits, cleanup, and retention caveats. The attachment migration is
+  additive; it creates `chat_attachments` without changing existing chat history.
+  Voice clips use the same volume or S3 prefix. The application image installs
+  FFmpeg for validating and converting recordings; ensure the EC2 instance has
+  sufficient disk and CPU capacity. Microphone recording requires HTTPS.
+
 Keep `.env.production` private and do not commit it. The sender address is
 `no-reply@esevents.net`; the domain identity must be verified in the same SES
 region. While SES production access is pending, SES sandbox restrictions still

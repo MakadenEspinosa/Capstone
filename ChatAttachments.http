@@ -1,0 +1,9 @@
+@baseUrl = http://localhost:5175
+@attachmentId = 00000000-0000-0000-0000-000000000001
+
+### Download an image or voice clip (requires a valid application session cookie).
+# Create attachments through a direct or group conversation.
+GET {{baseUrl}}/api/chat/attachments/{{attachmentId}}
+
+### Missing attachment: authenticated requests return 404; unauthenticated requests return 401.
+GET {{baseUrl}}/api/chat/attachments/00000000-0000-0000-0000-000000000000

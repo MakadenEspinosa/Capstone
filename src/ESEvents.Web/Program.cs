@@ -33,6 +33,10 @@ builder.Services.AddScoped<CircuitHandler, ChatCircuitHandler>();
 builder.Services.AddScoped<IEventExportService, EventExportService>();
 builder.Services.AddScoped<ProfileImageChangedNotifier>();
 builder.Services.AddScoped<ProfileImageUploadService>();
+builder.Services.AddSingleton<ChatImageProcessor>();
+builder.Services.AddScoped<IChatImageUploadService, ChatImageUploadService>();
+builder.Services.AddSingleton<ChatVoiceProcessor>();
+builder.Services.AddScoped<ChatVoiceUploadService>();
 
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)

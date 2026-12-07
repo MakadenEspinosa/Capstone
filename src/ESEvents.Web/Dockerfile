@@ -14,9 +14,10 @@ RUN dotnet publish src/ESEvents.Web/ESEvents.Web.csproj -c Release -o /app/publi
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && apt-get clean
 COPY --from=build /app/publish .
 COPY src/ESEvents.Web/appsettings.Docker.json ./appsettings.Production.json
-RUN mkdir -p /var/dpkeys && chown $APP_UID:$APP_UID /var/dpkeys
+RUN mkdir -p /var/dpkeys /var/chat-attachments && chown $APP_UID:$APP_UID /var/dpkeys /var/chat-attachments
 USER $APP_UID
 EXPOSE 8080
 ENV ASPNETCORE_ENVIRONMENT=Production

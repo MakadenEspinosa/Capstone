@@ -1,4 +1,5 @@
 using ESEvents.Application.Companies;
+using ESEvents.Application.Abstractions;
 using ESEvents.Domain.Chat;
 using Microsoft.Extensions.Logging;
 
@@ -9,8 +10,54 @@ public sealed class ChatService(
     IChatConversationRepository conversations,
     ICompanyService companies,
     IChatNotifier notifier,
-    ILogger<ChatService> logger) : IChatService
+    ILogger<ChatService> logger,
+    IChatAttachmentRepository attachments,
+    IUnitOfWork work) : IChatService
 {
+    public async Task<ChatMessageDto> SendImageAsync(Guid companyId, Guid senderId, Guid receiverId,
+        Guid attachmentId, CancellationToken cancellationToken = default)
+        => await SendAttachmentAsync(companyId, senderId, receiverId, attachmentId, false, cancellationToken);
+
+    public async Task<ChatMessageDto> SendVoiceAsync(Guid companyId, Guid senderId, Guid receiverId,
+        Guid attachmentId, CancellationToken cancellationToken = default)
+        => await SendAttachmentAsync(companyId, senderId, receiverId, attachmentId, true, cancellationToken);
+
+    private async Task<ChatMessageDto> SendAttachmentAsync(Guid companyId, Guid senderId, Guid receiverId,
+        Guid attachmentId, bool voice, CancellationToken cancellationToken)
+    {
+        await EnsureParticipantsAsync(companyId, senderId, receiverId, cancellationToken);
+        ChatMessage? message = null;
+        await work.ExecuteInTransactionAsync(async ct =>
+        {
+            var attachment = await attachments.GetForUpdateAsync(attachmentId, ct)
+                ?? throw new KeyNotFoundException("Attachment upload was not found.");
+            if (attachment.ContentType != (voice ? "audio/mpeg" : "image/webp"))
+                throw new ArgumentException("The attachment type does not match the requested message.");
+            var timestamp = attachment.MessageTimestamp ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            attachment.Bind(companyId, senderId, receiverId, null, timestamp);
+            message = voice
+                ? ChatMessage.CreateVoice(companyId, senderId, receiverId, attachmentId, timestamp)
+                : ChatMessage.CreateImage(companyId, senderId, receiverId, attachmentId, timestamp);
+            await work.SaveChangesAsync(ct);
+        }, cancellationToken);
+        var (user1, user2) = Normalize(senderId, receiverId);
+        var conversation = await conversations.GetOrCreateAsync(companyId, user1, user2, cancellationToken);
+        var existing = await messages.GetMessageAsync(companyId, user1, user2, message!.MessageTimestamp, attachmentId, cancellationToken);
+        if (existing?.IsDeleted == true) throw new ArgumentException("The attachment message has been deleted.");
+        if (existing is null) await messages.SaveMessageAsync(message, cancellationToken);
+        conversation.Unarchive(senderId);
+        conversation.Unarchive(receiverId);
+        if (conversation.LastMessageTimestamp is null || conversation.LastMessageTimestamp < message.MessageTimestamp)
+            conversation.AddMessage(message.MessageTimestamp, senderId);
+        await conversations.SaveChangesAsync(cancellationToken);
+        var dto = ToMessageDto(existing ?? message, conversation.Id);
+        dto.AttachmentId = attachmentId;
+        await notifier.MessageSentAsync(dto,
+            await messages.GetUnreadCountAsync(companyId, receiverId, senderId, cancellationToken), cancellationToken);
+        logger.LogInformation("Attachment message {MessageId} saved for company {CompanyId}", attachmentId, companyId);
+        return dto;
+    }
+
     public async Task<CreateConversationResponse> CreateConversationAsync(
         Guid companyId, Guid userId, Guid otherUserId, CancellationToken cancellationToken = default)
     {
@@ -133,10 +180,17 @@ public sealed class ChatService(
             companyId, user1, user2, pageSize + 1, pageToken, cancellationToken);
         var hasNextPage = found.Count > pageSize;
         var page = found.Take(pageSize).ToArray();
+        var imageIds = await attachments.GetMessageIdsAsync(page.Select(item => item.Id).ToArray(), cancellationToken);
+        var dtos = page.Select(message =>
+        {
+            var dto = ToMessageDto(message, conversation.Id);
+            if (!message.IsDeleted && imageIds.Contains(message.Id)) dto.AttachmentId = message.Id;
+            return dto;
+        }).ToList();
 
         return new GetConversationResponse
         {
-            Messages = page.Select(message => ToMessageDto(message, conversation.Id)).ToList(),
+            Messages = dtos,
             TotalCount = page.Length,
             PageNumber = 1,
             PageSize = pageSize,

@@ -1,4 +1,6 @@
 using ESEvents.Application.Chat;
+using ESEvents.Application.Abstractions;
+using Moq;
 using ESEvents.Application.Companies;
 using ESEvents.Domain.Chat;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,16 +18,22 @@ public sealed class ChatServiceTests
     private readonly FakeConversationRepository _conversations = new();
     private readonly FakeChatNotifier _notifier = new();
     private readonly ChatService _service;
+    private readonly Mock<IChatAttachmentRepository> _attachments = new();
+    private readonly Mock<IUnitOfWork> _work = new();
 
     public ChatServiceTests()
     {
         _companies = new FakeCompanyService(_companyId, _senderId, _receiverId);
+        _attachments.Setup(repo => repo.GetMessageIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        _work.Setup(unit => unit.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<CancellationToken, Task> action, CancellationToken ct) => action(ct));
         _service = new ChatService(
             _messages,
             _conversations,
             _companies,
             _notifier,
-            NullLogger<ChatService>.Instance);
+            NullLogger<ChatService>.Instance, _attachments.Object, _work.Object);
     }
 
     [Fact]
@@ -39,6 +47,38 @@ public sealed class ChatServiceTests
         Assert.Equal(first.Conversation.Id, second.Conversation.Id);
         Assert.Equal(_receiverId, first.Conversation.OtherUserId);
         Assert.Single(_conversations.Store);
+    }
+
+    [Fact]
+    public async Task ImageRetryPreservesIdentityTimestampAndHistoryReference()
+    {
+        var attachment = ChatAttachment.Create(Guid.NewGuid(), _companyId, _senderId, _receiverId, null, "image/webp", 100);
+        attachment.CompleteUpload();
+        _attachments.Setup(repo => repo.GetForUpdateAsync(attachment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(attachment);
+        _attachments.Setup(repo => repo.GetMessageIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { attachment.Id });
+        var first = await _service.SendImageAsync(_companyId, _senderId, _receiverId, attachment.Id);
+        var retry = await _service.SendImageAsync(_companyId, _senderId, _receiverId, attachment.Id);
+        Assert.Equal(first.Id, retry.Id);
+        Assert.Equal(first.MessageTimestamp, retry.MessageTimestamp);
+        Assert.Single(_messages.Store);
+        Assert.Equal(attachment.Id, Assert.Single((await _service.GetConversationAsync(_companyId, _receiverId, _senderId)).Messages).AttachmentId);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.SendImageAsync(_companyId, _receiverId, _senderId, attachment.Id));
+    }
+
+    [Fact]
+    public async Task VoiceRetryPreservesIdentityAndRejectsImageSend()
+    {
+        var attachment = ChatAttachment.Create(Guid.NewGuid(), _companyId, _senderId, _receiverId, null, "audio/mpeg", 100);
+        attachment.CompleteUpload();
+        _attachments.Setup(repo => repo.GetForUpdateAsync(attachment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(attachment);
+        var first = await _service.SendVoiceAsync(_companyId, _senderId, _receiverId, attachment.Id);
+        var retry = await _service.SendVoiceAsync(_companyId, _senderId, _receiverId, attachment.Id);
+        Assert.Equal(first.Id, retry.Id);
+        Assert.Equal(first.MessageTimestamp, retry.MessageTimestamp);
+        Assert.Equal("Voice message", first.Content);
+        Assert.Single(_messages.Store);
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.SendImageAsync(_companyId, _senderId, _receiverId, attachment.Id));
     }
 
     [Fact]

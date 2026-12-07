@@ -13,10 +13,23 @@ public sealed class GroupMessageService(
     ICompanyRepository companies,
     IUnitOfWork unitOfWork,
     IGroupMessageDispatchRepository dispatches,
-    ILogger<GroupMessageService> logger) : IGroupMessageService
+    ILogger<GroupMessageService> logger,
+    IChatAttachmentRepository attachments) : IGroupMessageService
 {
     public async Task<GroupMessageSendResult> SendAsync(
         Guid companyId, Guid groupId, Guid senderId, Guid messageId, string content, CancellationToken ct = default)
+        => await SendCoreAsync(companyId, groupId, senderId, messageId, content, null, ct);
+
+    public Task<GroupMessageSendResult> SendImageAsync(Guid companyId, Guid groupId, Guid senderId,
+        Guid attachmentId, CancellationToken ct = default) =>
+        SendCoreAsync(companyId, groupId, senderId, attachmentId, "Shared image", "image/webp", ct);
+
+    public Task<GroupMessageSendResult> SendVoiceAsync(Guid companyId, Guid groupId, Guid senderId,
+        Guid attachmentId, CancellationToken ct = default) =>
+        SendCoreAsync(companyId, groupId, senderId, attachmentId, "Voice message", "audio/mpeg", ct);
+
+    private async Task<GroupMessageSendResult> SendCoreAsync(Guid companyId, Guid groupId, Guid senderId,
+        Guid messageId, string content, string? attachmentType, CancellationToken ct)
     {
         if (messageId == Guid.Empty) throw new ArgumentException("A stable message ID is required.", nameof(messageId));
         if (string.IsNullOrWhiteSpace(content) || content.Length > 5000)
@@ -27,11 +40,16 @@ public sealed class GroupMessageService(
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             var group = await GetLockedGroupAsync(companyId, groupId, senderId, token);
+            var attachment = await attachments.GetForUpdateAsync(messageId, token);
+            if (attachmentType is not null && attachment is null) throw new KeyNotFoundException("Attachment upload was not found.");
+            if (attachment is not null && attachment.ContentType != attachmentType)
+                throw new ArgumentException("The attachment type does not match the requested message.");
             message = await dispatches.GetAsync(companyId, groupId, messageId, token);
             if (message is not null)
             {
                 if (message.SenderId != senderId || message.ContentHash != hash)
                     throw new ArgumentException("This message ID has already been used for a different send.", nameof(messageId));
+                attachment?.Bind(companyId, senderId, null, groupId, message.Timestamp);
                 return;
             }
             var active = await companies.GetActiveMembersAsync(companyId, Guid.Empty, token);
@@ -42,6 +60,7 @@ public sealed class GroupMessageService(
                 throw new UnauthorizedAccessException("Group membership changed. Reload and try again.");
             var sender = active.Single(user => user.UserId == senderId);
             var timestamp = group.ReserveMessageTimestamp(senderId);
+            attachment?.Bind(companyId, senderId, null, groupId, timestamp);
             message = GroupMessageDispatch.Create(messageId, companyId, groupId, senderId,
                 $"{sender.FirstName} {sender.LastName}".Trim(), normalized, hash, timestamp, recipients);
             await dispatches.AddAsync(message, token);
@@ -81,7 +100,9 @@ public sealed class GroupMessageService(
         {
             await GetLockedGroupAsync(companyId, groupId, userId, token);
             var found = await messages.GetHistoryAsync(companyId, groupId, pageSize + 1, cursor, token);
-            var selected = found.Take(pageSize).ToArray();
+            var imageIds = await attachments.GetMessageIdsAsync(found.Select(item => item.Id).ToArray(), token);
+            var selected = found.Take(pageSize).Select(item =>
+                imageIds.Contains(item.Id) ? item with { AttachmentId = item.Id } : item).ToArray();
             page = new GroupMessagePage(selected, found.Count > pageSize
                 ? new GroupMessageCursor(selected[^1].Timestamp, selected[^1].Id) : null);
         }, ct);

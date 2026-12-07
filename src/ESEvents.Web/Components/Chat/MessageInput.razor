@@ -2,15 +2,13 @@
 @implements IDisposable
 
 <MudPaper Class="message-input-container" Elevation="1">
+    <ChatImageInput @key="ReceiverId ?? GroupId" CompanyId="CompanyId" UserId="UserId" ReceiverId="ReceiverId"
+                    GroupId="GroupId" OnSendImage="OnSendImage" Disabled="@(!IsConnected || IsLoading || isSending)" />
+    <ChatVoiceInput CompanyId="CompanyId" UserId="UserId" ReceiverId="ReceiverId"
+                    GroupId="GroupId" OnSendVoice="OnSendVoice" IsActive="VoiceActive" ResetVersion="VoiceResetVersion"
+                    Disabled="@(!IsConnected || IsLoading || isSending)" />
     <MudForm @ref="form" Class="message-input-form">
         <MudStack Row="true" Spacing="2" AlignItems="AlignItems.End" Class="pa-4">
-            <!-- Attachments Button -->
-            <MudTooltip Title="Attach file (Coming soon)">
-                <MudIconButton Icon="@Icons.Material.Filled.AttachFile" 
-                               Color="Color.Default" 
-                               Disabled="true" />
-            </MudTooltip>
-
             <!-- Message Input -->
             <MudTextField @ref="messageInput"
                          @bind-Value="messageContent"
@@ -46,12 +44,6 @@
                 }
             </MudButton>
 
-            <!-- Voice Message Button -->
-            <MudTooltip Title="Send voice message (Coming soon)">
-                <MudIconButton Icon="@Icons.Material.Filled.Mic" 
-                               Color="Color.Default" 
-                               Disabled="true" />
-            </MudTooltip>
         </MudStack>
     </MudForm>
 
@@ -71,6 +63,14 @@
 </MudPaper>
 
 @code {
+    [Parameter] public Guid CompanyId { get; set; }
+    [Parameter] public Guid UserId { get; set; }
+    [Parameter] public Guid? ReceiverId { get; set; }
+    [Parameter] public Guid? GroupId { get; set; }
+    [Parameter] public EventCallback<Guid> OnSendImage { get; set; }
+    [Parameter] public EventCallback<Guid> OnSendVoice { get; set; }
+    [Parameter] public bool VoiceActive { get; set; } = true;
+    [Parameter] public int VoiceResetVersion { get; set; }
     [Parameter]
     public EventCallback<string> OnSendMessage { get; set; }
 

@@ -10,7 +10,8 @@ public sealed class GroupMessageDispatcher(
     IGroupMessageRepository messages,
     IUnitOfWork work,
     IGroupMessageNotifier notifier,
-    ILogger<GroupMessageDispatcher> logger) : IGroupMessageDispatcher
+    ILogger<GroupMessageDispatcher> logger,
+    IChatAttachmentRepository attachments) : IGroupMessageDispatcher
 {
     public async Task ProcessAsync(Guid companyId, Guid groupId, Guid messageId, DateTime nowUtc, CancellationToken ct = default)
     {
@@ -63,6 +64,8 @@ public sealed class GroupMessageDispatcher(
         }, ct);
 
         if (stored is null) return;
+        if ((await attachments.GetMessageIdsAsync([stored.Id], ct)).Contains(stored.Id))
+            stored = stored with { AttachmentId = stored.Id };
         var delivered = false;
         try
         {

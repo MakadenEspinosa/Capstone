@@ -1,0 +1,144 @@
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Forms
+@implements IDisposable
+@inject IServiceScopeFactory Scopes
+@inject IJSRuntime JavaScript
+@inject ILogger<ChatImageInput> Logger
+
+<div class="chat-image-composer">
+    <label for="@inputId" class="@($"chat-image-label {(Disabled || busy || draft is not null ? "chat-image-disabled" : "")}")">
+        <MudIcon Icon="@Icons.Material.Filled.AddPhotoAlternate" Size="Size.Small" />
+        <span>Share image</span>
+        <InputFile @key="inputGeneration" id="@inputId" class="chat-image-file" OnChange="SelectFile"
+                   accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                   disabled="@(Disabled || busy || draft is not null)" />
+    </label>
+    @if (file is not null || draft is not null)
+    {
+        <div class="chat-image-selection">
+            <MudText Typo="Typo.body2">@(draft?.Name ?? file?.Name)</MudText>
+            <MudText Typo="Typo.caption">One image per message. Maximum 5 MB; expires after 30 days.</MudText>
+            @if (busy)
+            {
+                <MudProgressLinear Value="progress" aria-label="Image upload progress" />
+                <MudText Typo="Typo.caption">@(progress < 100 ? $"Uploading and processing: {progress}%" : "Confirming image send...")</MudText>
+            }
+            <MudButton OnClick="SendAsync" Disabled="@(Disabled || busy || !storageReady)" Color="Color.Primary">
+                @(draft is null ? "Send image" : "Retry same image")
+            </MudButton>
+            <MudButton OnClick="DismissAsync" Disabled="busy">Dismiss</MudButton>
+            @if (draft is not null)
+            {
+                <MudText Typo="Typo.caption">Retry keeps the same message ID. Dismiss does not cancel a server-accepted image.</MudText>
+            }
+        </div>
+    }
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true">@error</MudAlert>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid CompanyId { get; set; }
+    [Parameter] public Guid UserId { get; set; }
+    [Parameter] public Guid? ReceiverId { get; set; }
+    [Parameter] public Guid? GroupId { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<Guid> OnSendImage { get; set; }
+    public sealed record ImageDraft(Guid Id, string Name);
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly string inputId = $"chat-image-{Guid.NewGuid():N}";
+    private IBrowserFile? file;
+    private Guid uploadId;
+    private ImageDraft? draft;
+    private string? error;
+    private bool busy, storageReady;
+    private int progress;
+    private int inputGeneration;
+    private string StorageKey => $"esevents-image-send:{CompanyId:D}:{UserId:D}:{(GroupId.HasValue ? "group" : "direct")}:{ReceiverId ?? GroupId:D}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var json = await JavaScript.InvokeAsync<string?>("eseventsGroupDrafts.load", StorageKey);
+            draft = string.IsNullOrEmpty(json) || json == "[]" ? null : JsonSerializer.Deserialize<ImageDraft>(json);
+            if (draft is not null && draft.Id == Guid.Empty) throw new InvalidDataException("Invalid saved image send.");
+            storageReady = true;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not restore image send identity");
+            error = "Image sending is unavailable because tab storage could not be read. Reload to try again.";
+        }
+        StateHasChanged();
+    }
+
+    private void SelectFile(InputFileChangeEventArgs args)
+    {
+        error = null;
+        file = args.File;
+        uploadId = Guid.NewGuid();
+        if (file.Size is <= 0 or > ChatImageProcessor.MaxUploadBytes ||
+            Path.GetExtension(file.Name).ToLowerInvariant() is not (".jpg" or ".jpeg" or ".png" or ".webp"))
+        {
+            file = null;
+            error = "Choose a JPG, JPEG, PNG, or WebP image no larger than 5 MB.";
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        if (busy || Disabled || !storageReady || (file is null && draft is null)) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (draft is null)
+            {
+                using var scope = Scopes.CreateScope();
+                var id = await scope.ServiceProvider.GetRequiredService<IChatImageUploadService>().UploadAsync(
+                    uploadId, CompanyId, UserId, ReceiverId, GroupId, file!,
+                    value => InvokeAsync(() => { progress = value; StateHasChanged(); }), lifetime.Token);
+                draft = new ImageDraft(id, file!.Name);
+            }
+            await JavaScript.InvokeVoidAsync("eseventsGroupDrafts.save", StorageKey, JsonSerializer.Serialize(draft));
+            await OnSendImage.InvokeAsync(draft.Id);
+            await JavaScript.InvokeVoidAsync("eseventsGroupDrafts.save", StorageKey, "");
+            draft = null;
+            file = null;
+            inputGeneration++;
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Image upload or send could not be confirmed");
+            error = exception is InvalidDataException ? exception.Message
+                : "Image send could not be confirmed. Retry the same image; do not compose a new copy.";
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DismissAsync()
+    {
+        if (draft is not null && !await JavaScript.InvokeAsync<bool>("confirm",
+            "Dismiss this image send? It does not cancel an accepted message. Check history before sending a new copy.")) return;
+        try
+        {
+            await JavaScript.InvokeVoidAsync("eseventsGroupDrafts.save", StorageKey, "");
+            file = null;
+            draft = null;
+            error = null;
+            inputGeneration++;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not dismiss saved image send");
+            error = "Could not clear this saved image send. Its retry ID has been kept.";
+        }
+    }
+
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
+}

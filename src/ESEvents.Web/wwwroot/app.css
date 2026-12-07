@@ -16,6 +16,8 @@
     --focus-color: #9b8800;
 }
 
+.chat-shared-voice, .chat-image-selection audio { max-width: 100%; }
+
 html, body {
     min-height: 100%;
     margin: 0;
@@ -94,7 +96,7 @@ a:hover { color: var(--link-hover); }
 .topbar-separator { margin: 0 .55rem; color: #c4c7c4; }
 .topbar-account { display: flex; align-items: center; gap: .65rem; margin-left: auto; color: var(--ink); font-size: .84rem; font-weight: 600; text-decoration: none; }
 .account-avatar, .panel-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 50%; background: var(--brand-soft-yellow); color: #44410d; }
-.account-avatar, .profile-panel .panel-icon { background-color: #f5f4ce; color: #44410d; }
+.account-avatar, .profile-panel .panel-icon, .company-overview .panel-icon { background-color: #f5f4ce; color: #44410d; }
 .account-avatar { width: 34px; height: 34px; }
 .account-avatar .mud-icon-root { font-size: 1.1rem; }
 .account-avatar-image { width: 34px; height: 34px; }
@@ -332,3 +334,11 @@ html[data-theme="dark"] .chat-page .message-bubble.sent { background: #4a4b41; c
     html:not([data-theme]) .chat-page .message-bubble.sent,
     html[data-theme="system"] .chat-page .message-bubble.sent { background: #4a4b41; color: #fff; }
 }
+.chat-image-composer { padding: 8px 16px 0; }
+.chat-image-label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--mud-palette-primary); padding: 6px; border-radius: 6px; }
+.chat-image-label:focus-within { outline: 2px solid var(--mud-palette-primary); }
+.chat-image-disabled { opacity: .5; cursor: default; pointer-events: none; }
+.chat-image-file { width: 1px; height: 1px; opacity: 0; position: absolute; }
+.chat-image-selection { padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-subtle); overflow-wrap: anywhere; }
+.chat-shared-image { display: block; max-width: 100%; width: 260px; max-height: 260px; object-fit: contain; border-radius: 8px; margin-top: 6px; }
+.chat-image-download { display: block; color: inherit; font-size: .8rem; margin-top: 6px; }

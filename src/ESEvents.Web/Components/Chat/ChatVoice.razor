@@ -1,0 +1,20 @@
+@if (failed)
+{
+    <MudText Typo="Typo.caption" role="status">Voice clip unavailable, expired, or not supported by this browser.</MudText>
+    <MudButton Size="Size.Small" OnClick="Retry">Reload voice clip</MudButton>
+}
+else
+{
+    <audio controls preload="none" src="@Url" aria-label="Voice message" class="chat-shared-voice" @onerror="() => failed = true">
+        Your browser does not support audio playback.
+    </audio>
+    <a href="@Url" download="@($"chat-voice-{AttachmentId:N}.mp3")" class="chat-image-download">Download voice clip</a>
+}
+
+@code {
+    [Parameter] public Guid AttachmentId { get; set; }
+    private bool failed;
+    private int retry;
+    private string Url => $"/api/chat/attachments/{AttachmentId:D}?retry={retry}";
+    private void Retry() { retry++; failed = false; }
+}

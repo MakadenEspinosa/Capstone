@@ -29,6 +29,7 @@ public sealed class GroupMessageServiceTests
     private readonly Dictionary<Guid, GroupMessageDispatch> queued = [];
     private readonly GroupMessageService service;
     private readonly GroupMessageDispatcher dispatcher;
+    private readonly Mock<IChatAttachmentRepository> attachments = new();
 
     public GroupMessageServiceTests()
     {
@@ -58,9 +59,11 @@ public sealed class GroupMessageServiceTests
             .ReturnsAsync((GroupMessageDispatch message, CancellationToken _) => queued.Values.Any(item =>
                 item.Status == GroupMessageStatus.Pending && item.Timestamp < message.Timestamp));
         service = new GroupMessageService(groups.Object, messages.Object, companies.Object, work.Object,
-            dispatches.Object, NullLogger<GroupMessageService>.Instance);
+            dispatches.Object, NullLogger<GroupMessageService>.Instance, attachments.Object);
+        attachments.Setup(repo => repo.GetMessageIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
         dispatcher = new GroupMessageDispatcher(dispatches.Object, groups.Object, messages.Object, work.Object,
-            notifier.Object, NullLogger<GroupMessageDispatcher>.Instance);
+            notifier.Object, NullLogger<GroupMessageDispatcher>.Instance, attachments.Object);
     }
 
     [Fact]
@@ -91,6 +94,50 @@ public sealed class GroupMessageServiceTests
         notifier.Verify(item => item.MessageSentAsync(It.Is<GroupMessageDto>(dto => dto.Id == sent.MessageId), It.Is<IReadOnlyList<Guid>>(ids =>
             ids.Count == 3 && ids.Contains(receiver)), It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(GroupMessageStatus.Saved, (await service.GetSendStatusAsync(company.Id, group.Id, sender, sent.MessageId)).Status);
+    }
+
+    [Fact]
+    public async Task ImageUsesDurableOutboxAndRejectsMissingOrForeignUpload()
+    {
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.SendImageAsync(company.Id, group.Id, sender, Guid.NewGuid()));
+        var image = ChatAttachment.Create(Guid.NewGuid(), company.Id, sender, null, group.Id, "image/webp", 100);
+        image.CompleteUpload();
+        attachments.Setup(repo => repo.GetForUpdateAsync(image.Id, It.IsAny<CancellationToken>())).ReturnsAsync(image);
+        attachments.Setup(repo => repo.GetMessageIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { image.Id });
+        var result = await service.SendImageAsync(company.Id, group.Id, sender, image.Id);
+        Assert.Equal(GroupMessageStatus.Pending, result.Status);
+        Assert.Equal(result.Timestamp, image.MessageTimestamp);
+        var expiry = image.ExpiresAtUtc;
+        var retry = await service.SendImageAsync(company.Id, group.Id, sender, image.Id);
+        Assert.Equal(result, retry);
+        Assert.Equal(expiry, image.ExpiresAtUtc);
+        Assert.Single(queued);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SendAsync(company.Id, group.Id, sender, image.Id, "Different"));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SendImageAsync(company.Id, group.Id, receiver, image.Id));
+        await Process(result);
+        Assert.Equal(GroupMessageStatus.Saved, (await service.GetSendStatusAsync(company.Id, group.Id, sender, image.Id)).Status);
+        notifier.Verify(item => item.MessageSentAsync(It.Is<GroupMessageDto>(dto => dto.AttachmentId == image.Id),
+            It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task VoiceUsesOutboxAndCannotBeSentAsImage()
+    {
+        var voice = ChatAttachment.Create(Guid.NewGuid(), company.Id, sender, null, group.Id, "audio/mpeg", 100);
+        voice.CompleteUpload();
+        attachments.Setup(repo => repo.GetForUpdateAsync(voice.Id, It.IsAny<CancellationToken>())).ReturnsAsync(voice);
+        attachments.Setup(repo => repo.GetMessageIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { voice.Id });
+        var sent = await service.SendVoiceAsync(company.Id, group.Id, sender, voice.Id);
+        var retry = await service.SendVoiceAsync(company.Id, group.Id, sender, voice.Id);
+        Assert.Equal(sent, retry);
+        Assert.Equal("Voice message", queued[voice.Id].Content);
+        Assert.Single(queued);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SendImageAsync(company.Id, group.Id, sender, voice.Id));
+        await Process(sent);
+        notifier.Verify(item => item.MessageSentAsync(It.Is<GroupMessageDto>(dto => dto.AttachmentId == voice.Id && dto.Content == "Voice message"),
+            It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

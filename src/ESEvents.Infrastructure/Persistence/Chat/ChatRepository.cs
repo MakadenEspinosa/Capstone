@@ -10,8 +10,6 @@ public sealed class ChatRepository(
     CassandraSessionFactory sessionFactory,
     ILogger<ChatRepository> logger) : IChatRepository
 {
-    private const int MessageTtlSeconds = 2_592_000;
-
     public async Task<ChatMessage?> GetMessageAsync(Guid companyId, Guid userId1, Guid userId2,
         long timestamp, Guid messageId, CancellationToken cancellationToken = default)
     {
@@ -37,26 +35,28 @@ public sealed class ChatRepository(
         var batch = new BatchStatement();
         batch.SetConsistencyLevel(ConsistencyLevel.LocalQuorum);
         var createdAt = message.CreatedAtUtc;
+        var ttl = (int)Math.Ceiling((createdAt.AddDays(30) - DateTime.UtcNow).TotalSeconds);
+        if (ttl <= 0) throw new InvalidOperationException("Message retention has expired.");
 
         batch.Add(new SimpleStatement(
             $@"INSERT INTO chat_logs.messages_by_conversation
                 (company_id, user_id_1, user_id_2, message_timestamp, message_id, sender_id,
                  receiver_id, content, created_at, is_read, is_deleted)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, false, false) USING TTL {MessageTtlSeconds}",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, false, false) USING TTL {ttl}",
             message.CompanyId, user1, user2, message.MessageTimestamp, message.Id,
             message.SenderId, message.ReceiverId, message.Content, createdAt));
 
         batch.Add(new SimpleStatement(
             $@"INSERT INTO chat_logs.messages_by_sender
                 (company_id, sender_id, message_timestamp, message_id, receiver_id, content, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?) USING TTL {MessageTtlSeconds}",
+               VALUES (?, ?, ?, ?, ?, ?, ?) USING TTL {ttl}",
             message.CompanyId, message.SenderId, message.MessageTimestamp, message.Id,
             message.ReceiverId, message.Content, createdAt));
 
         batch.Add(new SimpleStatement(
             $@"INSERT INTO chat_logs.unread_messages
                 (company_id, receiver_id, sender_id, message_timestamp, message_id, content, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?) USING TTL {MessageTtlSeconds}",
+               VALUES (?, ?, ?, ?, ?, ?, ?) USING TTL {ttl}",
             message.CompanyId, message.ReceiverId, message.SenderId, message.MessageTimestamp,
             message.Id, message.Content, createdAt));
 

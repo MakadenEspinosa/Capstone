@@ -1,0 +1,18 @@
+@if (failed)
+{
+    <MudText Typo="Typo.caption" role="status">Image unavailable, expired, or no longer accessible.</MudText>
+    <MudButton Size="Size.Small" OnClick="Retry">Reload image</MudButton>
+}
+else
+{
+    <img src="@Url" alt="Shared chat image" class="chat-shared-image" loading="lazy" @onerror="() => failed = true" />
+    <a href="@Url" download="@($"chat-image-{AttachmentId:N}.webp")" class="chat-image-download">Download image</a>
+}
+
+@code {
+    [Parameter] public Guid AttachmentId { get; set; }
+    private bool failed;
+    private int retry;
+    private string Url => $"/api/chat/attachments/{AttachmentId:D}?retry={retry}";
+    private void Retry() { retry++; failed = false; }
+}

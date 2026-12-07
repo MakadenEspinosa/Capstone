@@ -50,6 +50,7 @@ services:
       - "8080"
     volumes:
       - dataprotectionkeys:/var/dpkeys
+      - chatattachments:/var/chat-attachments
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       AllowedHosts: "esevents.net;www.esevents.net"
@@ -66,6 +67,10 @@ services:
       ProfileImages__Provider: S3
       ProfileImages__BucketName: ${PROFILE_IMAGES_S3_BUCKET:?Set PROFILE_IMAGES_S3_BUCKET in .env.production}
       ProfileImages__Region: ${AWS_REGION:?Set AWS_REGION in .env.production}
+      ChatAttachments__Provider: ${CHAT_ATTACHMENTS_PROVIDER:-Local}
+      ChatAttachments__LocalPath: /var/chat-attachments
+      ChatAttachments__BucketName: ${CHAT_ATTACHMENTS_S3_BUCKET:-}
+      ChatAttachments__Region: ${AWS_REGION:?Set AWS_REGION in .env.production}
       ForwardedHeaders__KnownProxies__0: 172.30.0.10
     depends_on:
       postgresql:
@@ -83,6 +88,8 @@ services:
       - "80:80"
       - "443:443"
     volumes:
+      chatattachments:
+        name: ese-events-prod-chat-attachments
       - ./nginx/production.conf:/etc/nginx/conf.d/default.conf:ro
       - letsencrypt:/etc/letsencrypt:ro
       - certbot_webroot:/var/www/certbot:ro

@@ -88,6 +88,24 @@ public static class DependencyInjection
         services.AddScoped<IGroupConversationRepository, GroupConversationRepository>();
         services.AddScoped<IGroupMessageRepository, GroupMessageRepository>();
         services.AddScoped<IGroupMessageDispatchRepository, GroupMessageDispatchRepository>();
+        services.AddScoped<IChatAttachmentRepository, ChatAttachmentRepository>();
+        var attachmentProvider = config["ChatAttachments:Provider"] ?? "Local";
+        if (attachmentProvider.Equals("Local", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IChatAttachmentStorage>(new LocalChatAttachmentStorage(
+                config["ChatAttachments:LocalPath"] ?? Path.Combine(AppContext.BaseDirectory, "private-chat-attachments")));
+        }
+        else if (attachmentProvider.Equals("S3", StringComparison.OrdinalIgnoreCase))
+        {
+            var bucket = config["ChatAttachments:BucketName"];
+            var region = config["ChatAttachments:Region"];
+            if (string.IsNullOrWhiteSpace(bucket) || string.IsNullOrWhiteSpace(region))
+                throw new InvalidOperationException("S3 chat attachments require a bucket name and region.");
+            services.AddSingleton<IChatAttachmentStorage>(_ => new S3ChatAttachmentStorage(
+                new AmazonS3Client(RegionEndpoint.GetBySystemName(region)), bucket));
+        }
+        else throw new InvalidOperationException($"Unsupported chat attachment provider '{attachmentProvider}'.");
+        services.AddHostedService<ChatAttachmentCleanupProcessor>();
         services.AddHostedService<GroupMessageOutboxProcessor>();
         services.AddScoped<ICompanyRepository, CompanyRepository>();
         

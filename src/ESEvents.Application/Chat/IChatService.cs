@@ -8,6 +8,10 @@ namespace ESEvents.Application.Chat;
 /// </summary>
 public interface IChatService
 {
+    Task<ChatMessageDto> SendImageAsync(Guid companyId, Guid senderId, Guid receiverId,
+        Guid attachmentId, CancellationToken cancellationToken = default);
+    Task<ChatMessageDto> SendVoiceAsync(Guid companyId, Guid senderId, Guid receiverId,
+        Guid attachmentId, CancellationToken cancellationToken = default);
     Task<CreateConversationResponse> CreateConversationAsync(
         Guid companyId, Guid userId, Guid otherUserId, CancellationToken cancellationToken = default);
 

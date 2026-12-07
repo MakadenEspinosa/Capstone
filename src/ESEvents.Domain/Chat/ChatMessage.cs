@@ -118,6 +118,23 @@ public class ChatMessage : Entity
         return message;
     }
 
+    public static ChatMessage CreateImage(Guid companyId, Guid senderId, Guid receiverId, Guid attachmentId, long timestamp)
+        => CreateAttachment(companyId, senderId, receiverId, attachmentId, timestamp, "Shared image");
+
+    public static ChatMessage CreateVoice(Guid companyId, Guid senderId, Guid receiverId, Guid attachmentId, long timestamp)
+        => CreateAttachment(companyId, senderId, receiverId, attachmentId, timestamp, "Voice message");
+
+    private static ChatMessage CreateAttachment(Guid companyId, Guid senderId, Guid receiverId, Guid attachmentId, long timestamp, string content)
+    {
+        if (attachmentId == Guid.Empty || timestamp < 0)
+            throw new ArgumentException("A stable attachment message ID and timestamp are required.");
+        var message = Create(companyId, senderId, receiverId, content);
+        message.Id = attachmentId;
+        message.MessageTimestamp = timestamp;
+        message.CreatedAtUtc = DateTimeOffset.FromUnixTimeMilliseconds(timestamp).UtcDateTime;
+        return message;
+    }
+
     /// <summary>
     /// Marks this message as read by the receiver.
     /// </summary>

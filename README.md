@@ -130,6 +130,80 @@ removal from the company also removes group memberships, so joining the company
 again does not automatically restore access. A group becomes permanently closed
 when its final participant leaves.
 
+### Chat image sharing
+
+Use **Share image** in a direct or group conversation to select one JPG/JPEG,
+PNG, or WebP image (maximum 5 MiB). **Send image** sends it as its own message;
+text can be sent separately. Upload progress, in-chat previews, downloads, and
+explicit error/retry controls are available. GIF, SVG, disk images (`.img`),
+documents, archives, and video uploads are not accepted.
+
+The server decodes and validates the contents, rejects animation, limits input
+dimensions to 4096 pixels per side and 16 megapixels, and generates a fresh WebP
+at most 1600 pixels per side. Original bytes and metadata are not stored.
+Attachment bytes are outside the public web root. Downloads require an active
+company membership and current conversation access, plus a saved, unexpired
+message. Removed group members lose download access; re-added members regain
+access to available history. Already downloaded copies cannot be revoked.
+Reports retain the text excerpt "Shared image", not the image bytes.
+
+PostgreSQL stores attachment ownership, conversation target, expiry, and the
+stable message ID. Group images use the existing durable outbox. Direct image
+retries reuse the same Cassandra key and original timestamp, but the direct
+path does not have a durable notification outbox. Upload/send IDs and file
+names for uncertain image sends are kept in tab `sessionStorage` before sending.
+Reload supports retrying an uploaded image without selecting its bytes again.
+Dismiss only clears local retry state; it does not undo an accepted send.
+Logout does not clear this tab storage, so clear it on shared devices.
+
+Sent images expire with their message after 30 days. Unsent/interrupted uploads
+expire after one hour. A worker checks every five minutes and retries failed
+object deletion without dropping its PostgreSQL cleanup record. Expired images
+are denied immediately even if physical cleanup is delayed. Backups and S3
+object versions can retain deleted bytes beyond this period.
+
+`ChatAttachments:Provider` defaults to `Local`. The supplied Compose files mount
+a private persistent volume at `/var/chat-attachments`; no new AWS service is
+required for this proof of concept. This increases EC2 disk usage, so monitor
+free space. For S3, set `CHAT_ATTACHMENTS_PROVIDER=S3` and
+`CHAT_ATTACHMENTS_S3_BUCKET` in the production environment. The bucket must be
+private; the EC2 role needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject`
+on its `chat-attachments/*` prefix. Existing profile-image-only permissions do
+not grant that access. Approve any IAM/bucket changes separately before enabling
+S3. Stored objects use AES256 encryption; no public URLs or ACLs are created.
+S3 storage, requests, downloads, and retained versions can incur charges.
+The 5 MiB per-image limit is not a total user/company storage quota.
+
+### Chat voice clips
+
+Use **Record voice clip** in a direct or group conversation, allow microphone
+access, then stop and preview the recording before sending it. Recordings stop
+automatically before 60 seconds and must be at most 2 MiB. A secure context
+(HTTPS or localhost) and a browser with microphone and MediaRecorder support
+are required. The recorder accepts browser-generated WebM/Opus or MP4 audio;
+the server validates and converts it to MP3 for playback.
+Arbitrary audio-file uploads and voice calls are not included.
+Leaving a conversation while recording cancels the recording and stops its
+microphone track.
+
+Voice clips use the same private attachment storage, current-access checks,
+30-day retention, cleanup, and stable send retries as chat images. Only the
+text "Voice message", not audio, is retained in reports. Uploaded sends awaiting
+confirmation keep their IDs in tab `sessionStorage`; an unsent recording itself
+is lost on reload. Dismissing a retry does not cancel an accepted message.
+
+FFmpeg must be available on the server's `PATH`; the Docker image installs it.
+For local runs outside Docker, install FFmpeg separately, including its MP3
+encoder. The voice-processing tests also require FFmpeg. Like image attachments,
+the per-clip limit is not an aggregate storage quota.
+
+### Group chat interface and delivery
+
+Group creation has a separate name card and a searchable company-member dropdown.
+Selected members appear as removable chips; the picker excludes those already
+selected and stops at four other people. Group chat surfaces adapt to light/dark
+mode and are separated from the page by a bordered conversation panel.
+
 The group menu supports renaming, adding/removing members, leaving, personal mute,
 and personal close. **Show closed groups** makes personal closed groups available
 to reopen without deleting history. Group reports require a description and 1 to
@@ -158,6 +232,8 @@ metadata have committed, not that every device has displayed the message.
 The group interface saves message text and its stable retry ID in tab-scoped
 `sessionStorage` before submitting. Reloading restores unconfirmed sends with
 **Retry same send** controls; status polling removes confirmed saved drafts.
+Normal sends do not show a queued-message toast; pending status stays inline,
+and send/storage errors still produce explicit alerts.
 **Dismiss saved send** removes only that browser draft, not a server-accepted
 message. Failed or expired drafts remain visible for explicit dismissal.
 Logging out does not clear saved draft text; clear tab storage on shared devices.

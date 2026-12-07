@@ -93,6 +93,17 @@
                         <MudText Typo="Typo.body2" Class="message-content">
                             @message.Content
                         </MudText>
+                        @if (!message.IsDeleted && message.AttachmentId is Guid attachmentId)
+                        {
+                            @if (message.Content == "Voice message")
+                            {
+                                <ChatVoice AttachmentId="attachmentId" @key="attachmentId" />
+                            }
+                            else
+                            {
+                                <ChatImage AttachmentId="attachmentId" @key="attachmentId" />
+                            }
+                        }
 
                         <!-- Message Footer (timestamp + read status) -->
                         <MudStack Row="true" Spacing="0" AlignItems="AlignItems.Center" Class="message-footer mt-1">
